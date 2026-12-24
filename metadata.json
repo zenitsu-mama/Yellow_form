@@ -1,0 +1,6 @@
+{
+  "name": "DoC Yellow Form & Co-Curricular Claims Portal",
+  "description": "Pre-KP approval, validation, QR verification, and 13-column Excel export portal for Department of Commerce clubs at CHRIST (Deemed to be University), Bangalore Central Campus.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

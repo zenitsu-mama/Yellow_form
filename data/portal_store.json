@@ -1,0 +1,829 @@
+{
+  "clubs": [
+    {
+      "id": "club-analytica",
+      "code": "DOC_ANALYTICA",
+      "name": "DoC Analytica",
+      "isActive": true,
+      "createdAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "club-docmun",
+      "code": "DOCMUNSOC",
+      "name": "DOCMUN Society",
+      "isActive": true,
+      "createdAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "club-cuca",
+      "code": "CUCA",
+      "name": "Commerce Association (CUCA)",
+      "isActive": true,
+      "createdAt": "2026-12-24T07:40:30.706Z"
+    }
+  ],
+  "usersRoles": [
+    {
+      "email": "anusha.iyer@christuniversity.in",
+      "fullName": "Dr. Anusha Srinivasan Iyer",
+      "role": "ASSOCIATE_HOD",
+      "clubId": null,
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "doc.office@christuniversity.in",
+      "fullName": "Savitha Rao",
+      "role": "DOC_OFFICE_ADMIN",
+      "clubId": null,
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "arjun.menon@christuniversity.in",
+      "fullName": "Prof. Arjun Menon",
+      "role": "FACULTY_COORDINATOR",
+      "clubId": null,
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "meera.nair@christuniversity.in",
+      "fullName": "Dr. Meera Nair",
+      "role": "FACULTY_COORDINATOR",
+      "clubId": null,
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "rohan.kulkarni@christuniversity.in",
+      "fullName": "Prof. Rohan Kulkarni",
+      "role": "FACULTY_COORDINATOR",
+      "clubId": null,
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "analytica.lead@christuniversity.in",
+      "fullName": "Riya Sharma",
+      "role": "CLUB_LEAD",
+      "clubId": "club-analytica",
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "docmun.lead@christuniversity.in",
+      "fullName": "Kabir Verma",
+      "role": "CLUB_LEAD",
+      "clubId": "club-docmun",
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "cuca.lead@christuniversity.in",
+      "fullName": "Nisha Krishnan",
+      "role": "CLUB_LEAD",
+      "clubId": "club-cuca",
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "email": "aarav.patel@christuniversity.in",
+      "fullName": "Aarav Patel",
+      "role": "STUDENT",
+      "clubId": null,
+      "isActive": true,
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    }
+  ],
+  "clubFacultyMap": [
+    {
+      "id": "cfm-1",
+      "clubId": "club-analytica",
+      "facultyEmail": "arjun.menon@christuniversity.in",
+      "isActive": true
+    },
+    {
+      "id": "cfm-2",
+      "clubId": "club-analytica",
+      "facultyEmail": "meera.nair@christuniversity.in",
+      "isActive": true
+    },
+    {
+      "id": "cfm-3",
+      "clubId": "club-analytica",
+      "facultyEmail": "rohan.kulkarni@christuniversity.in",
+      "isActive": true
+    },
+    {
+      "id": "cfm-4",
+      "clubId": "club-docmun",
+      "facultyEmail": "meera.nair@christuniversity.in",
+      "isActive": true
+    },
+    {
+      "id": "cfm-5",
+      "clubId": "club-docmun",
+      "facultyEmail": "rohan.kulkarni@christuniversity.in",
+      "isActive": true
+    },
+    {
+      "id": "cfm-6",
+      "clubId": "club-cuca",
+      "facultyEmail": "arjun.menon@christuniversity.in",
+      "isActive": true
+    }
+  ],
+  "batches": [
+    {
+      "id": "batch-docmun-6",
+      "batchCode": "DOC-2026-0041",
+      "ipmApplicationNo": "2604792",
+      "clubId": "club-docmun",
+      "eventName": "DOCMUN 6.0",
+      "activityType": "CO_CURRICULAR",
+      "purpose": "Organizing committee, logistics, and technical desk duties for inter-collegiate Model UN conference.",
+      "additionalDetails": "Covers committee room setup, registration desk, and closing plenary operations across Main Auditorium and Block II.",
+      "eventStartDate": "2026-12-18",
+      "eventEndDate": "2026-12-19",
+      "postDeadlineAt": "2026-12-22T18:29:59.000Z",
+      "lateOverrideGranted": false,
+      "lateOverrideBy": null,
+      "lateOverrideReason": null,
+      "lateOverrideRequestedReason": null,
+      "inviteToken": "docmun6-invite-2026",
+      "inviteOpen": false,
+      "status": "READY_FOR_OFFICE",
+      "submittedByEmail": "docmun.lead@christuniversity.in",
+      "l1PreApprovedBy": "meera.nair@christuniversity.in",
+      "l1PreApprovedAt": "2026-12-16T07:40:30.717Z",
+      "l2PreApprovedBy": "anusha.iyer@christuniversity.in",
+      "l2PreApprovedAt": "2026-12-16T19:40:30.717Z",
+      "preApprovalHash": "f87e1d8cb7a4ea3519763dbdb1faa02cea93c278ee5dfefb91b73b65bd606fe2",
+      "postVerifiedBy": "meera.nair@christuniversity.in",
+      "postVerifiedAt": "2026-12-22T07:40:30.717Z",
+      "finalApprovalHash": "ded70df35193a366d5a3e24559dabefa8227ab95887ded76d8fb4f4495f5022b",
+      "kpEnteredBy": null,
+      "kpEnteredAt": null,
+      "lastComment": "No-show removed post-event. Ready for KnowledgePro entry.",
+      "createdAt": "2026-12-15T07:40:30.717Z",
+      "updatedAt": "2026-12-22T07:40:30.717Z"
+    },
+    {
+      "id": "batch-analytica-summit",
+      "batchCode": "DOC-2026-0042",
+      "ipmApplicationNo": null,
+      "clubId": "club-analytica",
+      "eventName": "DoC Analytica Data Summit",
+      "activityType": "DEPARTMENTAL_ACTIVITIES",
+      "purpose": "Student organizing team managing analytics workshops, speaker coordination, and lab facilitation.",
+      "additionalDetails": "Two volunteers flagged below 75% physical attendance for explicit Faculty & Associate HoD review.",
+      "eventStartDate": "2026-12-26",
+      "eventEndDate": "2026-12-27",
+      "postDeadlineAt": "2026-12-30T18:29:59.000Z",
+      "lateOverrideGranted": false,
+      "lateOverrideBy": null,
+      "lateOverrideReason": null,
+      "lateOverrideRequestedReason": null,
+      "inviteToken": "analytica-summit-2026",
+      "inviteOpen": true,
+      "status": "PENDING_L1_PRE",
+      "submittedByEmail": "analytica.lead@christuniversity.in",
+      "l1PreApprovedBy": null,
+      "l1PreApprovedAt": null,
+      "l2PreApprovedBy": null,
+      "l2PreApprovedAt": null,
+      "preApprovalHash": null,
+      "postVerifiedBy": null,
+      "postVerifiedAt": null,
+      "finalApprovalHash": null,
+      "kpEnteredBy": null,
+      "kpEnteredAt": null,
+      "lastComment": "Submitted for first-to-approve L1 faculty sign-off.",
+      "createdAt": "2026-12-23T07:40:30.717Z",
+      "updatedAt": "2026-12-24T03:40:30.717Z"
+    },
+    {
+      "id": "batch-cuca-colloquium",
+      "batchCode": "DOC-2026-0043",
+      "ipmApplicationNo": null,
+      "clubId": "club-cuca",
+      "eventName": "CUCA Finance Colloquium",
+      "activityType": "DEPARTMENTAL_ACTIVITIES",
+      "purpose": "Event hospitality, stage management, and registration support for panel discussion with CFO guests.",
+      "additionalDetails": "Physical Yellow Form pickup completed at Central Campus office; awaiting final attendance sign-off.",
+      "eventStartDate": "2026-12-22",
+      "eventEndDate": "2026-12-23",
+      "postDeadlineAt": "2026-12-26T18:29:59.000Z",
+      "lateOverrideGranted": false,
+      "lateOverrideBy": null,
+      "lateOverrideReason": null,
+      "lateOverrideRequestedReason": null,
+      "inviteToken": "cuca-colloquium-2026",
+      "inviteOpen": false,
+      "status": "PRE_APPROVED",
+      "submittedByEmail": "cuca.lead@christuniversity.in",
+      "l1PreApprovedBy": "arjun.menon@christuniversity.in",
+      "l1PreApprovedAt": "2026-12-20T07:40:30.717Z",
+      "l2PreApprovedBy": "anusha.iyer@christuniversity.in",
+      "l2PreApprovedAt": "2026-12-20T19:40:30.717Z",
+      "preApprovalHash": "8608dcfca2a71d3aa72806f5099a6448f6d74a39001b1645fcb51ea19b6f7dfe",
+      "postVerifiedBy": null,
+      "postVerifiedAt": null,
+      "finalApprovalHash": null,
+      "kpEnteredBy": null,
+      "kpEnteredAt": null,
+      "lastComment": "Pre-approval sealed. Gate pass live for class exemptions.",
+      "createdAt": "2026-12-19T07:40:30.717Z",
+      "updatedAt": "2026-12-20T19:40:30.717Z"
+    },
+    {
+      "id": "batch-analytica-draft",
+      "batchCode": "DOC-2026-0044",
+      "ipmApplicationNo": null,
+      "clubId": "club-analytica",
+      "eventName": "Analytica Caseathon 2026",
+      "activityType": "CO_CURRICULAR",
+      "purpose": "Volunteer roster collection for undergraduate case study competition preliminary rounds.",
+      "additionalDetails": "Self-entry link open to organizing committee volunteers.",
+      "eventStartDate": "2026-12-30",
+      "eventEndDate": "2026-12-31",
+      "postDeadlineAt": "2027-01-03T18:29:59.000Z",
+      "lateOverrideGranted": false,
+      "lateOverrideBy": null,
+      "lateOverrideReason": null,
+      "lateOverrideRequestedReason": null,
+      "inviteToken": "analytica-caseathon-open",
+      "inviteOpen": true,
+      "status": "DRAFT",
+      "submittedByEmail": "analytica.lead@christuniversity.in",
+      "l1PreApprovedBy": null,
+      "l1PreApprovedAt": null,
+      "l2PreApprovedBy": null,
+      "l2PreApprovedAt": null,
+      "preApprovalHash": null,
+      "postVerifiedBy": null,
+      "postVerifiedAt": null,
+      "finalApprovalHash": null,
+      "kpEnteredBy": null,
+      "kpEnteredAt": null,
+      "lastComment": null,
+      "createdAt": "2026-12-24T05:40:30.717Z",
+      "updatedAt": "2026-12-24T05:40:30.717Z"
+    },
+    {
+      "id": "batch-analytica-kp",
+      "batchCode": "DOC-2026-0038",
+      "ipmApplicationNo": "2604615",
+      "clubId": "club-analytica",
+      "eventName": "SQL & Power BI Bootcamp",
+      "activityType": "DEPARTMENTAL_ACTIVITIES",
+      "purpose": "Peer mentors and lab coordinators for two-day hands-on BI workshop.",
+      "additionalDetails": null,
+      "eventStartDate": "2026-12-14",
+      "eventEndDate": "2026-12-15",
+      "postDeadlineAt": "2026-12-18T18:29:59.000Z",
+      "lateOverrideGranted": false,
+      "lateOverrideBy": null,
+      "lateOverrideReason": null,
+      "lateOverrideRequestedReason": null,
+      "inviteToken": "sql-powerbi-bootcamp-2026",
+      "inviteOpen": false,
+      "status": "ENTERED_IN_KP",
+      "submittedByEmail": "analytica.lead@christuniversity.in",
+      "l1PreApprovedBy": "arjun.menon@christuniversity.in",
+      "l1PreApprovedAt": "2026-12-12T07:40:30.717Z",
+      "l2PreApprovedBy": "anusha.iyer@christuniversity.in",
+      "l2PreApprovedAt": "2026-12-12T19:40:30.717Z",
+      "preApprovalHash": "d2c83115377c1efe2bb95cc59c2915d5a09475d57204fec69ed980077750d85d",
+      "postVerifiedBy": "arjun.menon@christuniversity.in",
+      "postVerifiedAt": "2026-12-17T07:40:30.717Z",
+      "finalApprovalHash": "d2c83115377c1efe2bb95cc59c2915d5a09475d57204fec69ed980077750d85d",
+      "kpEnteredBy": "doc.office@christuniversity.in",
+      "kpEnteredAt": "2026-12-18T07:40:30.717Z",
+      "lastComment": "Entered into KnowledgePro attendance module.",
+      "createdAt": "2026-12-11T07:40:30.717Z",
+      "updatedAt": "2026-12-18T07:40:30.717Z"
+    }
+  ],
+  "entries": [
+    {
+      "id": "e-b1-1",
+      "batchId": "batch-docmun-6",
+      "regNo": "2411205",
+      "studentName": "Aarav Patel",
+      "studentEmail": "aarav.patel@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Organizing Committee",
+      "claimDate": "2026-12-18",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period12_45PM"
+      ],
+      "attendanceWithoutClaims": 82.4,
+      "attendanceWithClaims": 86.1,
+      "isBelow75Flag": false,
+      "entryStatus": "VERIFIED_FINAL",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period12_45PM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b1-2",
+      "batchId": "batch-docmun-6",
+      "regNo": "2411205",
+      "studentName": "Aarav Patel",
+      "studentEmail": "aarav.patel@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Organizing Committee",
+      "claimDate": "2026-12-19",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "attendanceWithoutClaims": 82.4,
+      "attendanceWithClaims": 86.1,
+      "isBelow75Flag": false,
+      "entryStatus": "VERIFIED_FINAL",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b1-3",
+      "batchId": "batch-docmun-6",
+      "regNo": "2411318",
+      "studentName": "Diya Subramanian",
+      "studentEmail": "diya.subramanian@christuniversity.in",
+      "className": "4BCOMH",
+      "roleInEvent": "Logistics",
+      "claimDate": "2026-12-18",
+      "periods": [
+        "Period7AM",
+        "Period8AM",
+        "Period9AM"
+      ],
+      "attendanceWithoutClaims": 71.5,
+      "attendanceWithClaims": 75.8,
+      "isBelow75Flag": true,
+      "entryStatus": "VERIFIED_FINAL",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period7AM",
+        "Period8AM",
+        "Period9AM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b1-4",
+      "batchId": "batch-docmun-6",
+      "regNo": "2411402",
+      "studentName": "Siddharth Rao",
+      "studentEmail": "siddharth.rao@christuniversity.in",
+      "className": "4BCOMF&A",
+      "roleInEvent": "Technical Desk",
+      "claimDate": "2026-12-19",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period1_45PM",
+        "Period2_45PM"
+      ],
+      "attendanceWithoutClaims": 88,
+      "attendanceWithClaims": 91.2,
+      "isBelow75Flag": false,
+      "entryStatus": "VERIFIED_FINAL",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period1_45PM",
+        "Period2_45PM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b1-5",
+      "batchId": "batch-docmun-6",
+      "regNo": "2411519",
+      "studentName": "Tanvi Deshmukh",
+      "studentEmail": "tanvi.deshmukh@christuniversity.in",
+      "className": "2BCOMAFA",
+      "roleInEvent": "Hospitality",
+      "claimDate": "2026-12-18",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM"
+      ],
+      "attendanceWithoutClaims": 79.3,
+      "attendanceWithClaims": 81.9,
+      "isBelow75Flag": false,
+      "entryStatus": "REMOVED_POST_EVENT",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period9_45AM",
+        "Period10_45AM"
+      ],
+      "exclusionReason": "Marked no-show on Day 1 morning shift",
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b2-1",
+      "batchId": "batch-analytica-summit",
+      "regNo": "2411205",
+      "studentName": "Aarav Patel",
+      "studentEmail": "aarav.patel@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Technical Desk",
+      "claimDate": "2026-12-26",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "attendanceWithoutClaims": 82.4,
+      "attendanceWithClaims": 85,
+      "isBelow75Flag": false,
+      "entryStatus": "PRE_SUBMITTED",
+      "inPreApprovalSnapshot": false,
+      "preApprovedPeriods": null,
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b2-2",
+      "batchId": "batch-analytica-summit",
+      "regNo": "2412041",
+      "studentName": "Ananya Iyer",
+      "studentEmail": "ananya.iyer@christuniversity.in",
+      "className": "4BCOMA",
+      "roleInEvent": "Organizing Committee",
+      "claimDate": "2026-12-26",
+      "periods": [
+        "Period7AM",
+        "Period8AM",
+        "Period9AM",
+        "Period10AM"
+      ],
+      "attendanceWithoutClaims": 72.1,
+      "attendanceWithClaims": 76.4,
+      "isBelow75Flag": true,
+      "entryStatus": "PRE_SUBMITTED",
+      "inPreApprovalSnapshot": false,
+      "preApprovedPeriods": null,
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b2-3",
+      "batchId": "batch-analytica-summit",
+      "regNo": "2412188",
+      "studentName": "Vikramaditya Shetty",
+      "studentEmail": "vikram.shetty@christuniversity.in",
+      "className": "2BCOMB",
+      "roleInEvent": "Media & Design",
+      "claimDate": "2026-12-27",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period12_45PM"
+      ],
+      "attendanceWithoutClaims": 69.8,
+      "attendanceWithClaims": 74.2,
+      "isBelow75Flag": true,
+      "entryStatus": "PRE_SUBMITTED",
+      "inPreApprovalSnapshot": false,
+      "preApprovedPeriods": null,
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b2-4",
+      "batchId": "batch-analytica-summit",
+      "regNo": "2412304",
+      "studentName": "Ishita Banerjee",
+      "studentEmail": "ishita.banerjee@christuniversity.in",
+      "className": "6BCOMAFA",
+      "roleInEvent": "Volunteer",
+      "claimDate": "2026-12-27",
+      "periods": [
+        "Period1_45PM",
+        "Period2_45PM",
+        "Period3_45PM"
+      ],
+      "attendanceWithoutClaims": 90.6,
+      "attendanceWithClaims": 93.1,
+      "isBelow75Flag": false,
+      "entryStatus": "PRE_SUBMITTED",
+      "inPreApprovalSnapshot": false,
+      "preApprovedPeriods": null,
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b3-1",
+      "batchId": "batch-cuca-colloquium",
+      "regNo": "2411205",
+      "studentName": "Aarav Patel",
+      "studentEmail": "aarav.patel@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Volunteer",
+      "claimDate": "2026-12-22",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "attendanceWithoutClaims": 82.4,
+      "attendanceWithClaims": 84.9,
+      "isBelow75Flag": false,
+      "entryStatus": "PRE_APPROVED",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b3-2",
+      "batchId": "batch-cuca-colloquium",
+      "regNo": "2413012",
+      "studentName": "Rohan Matthew",
+      "studentEmail": "rohan.matthew@christuniversity.in",
+      "className": "4BCOMH",
+      "roleInEvent": "Logistics",
+      "claimDate": "2026-12-23",
+      "periods": [
+        "Period7AM",
+        "Period8AM",
+        "Period9AM"
+      ],
+      "attendanceWithoutClaims": 86.2,
+      "attendanceWithClaims": 88.5,
+      "isBelow75Flag": false,
+      "entryStatus": "PRE_APPROVED",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period7AM",
+        "Period8AM",
+        "Period9AM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b3-3",
+      "batchId": "batch-cuca-colloquium",
+      "regNo": "2413089",
+      "studentName": "Sneha Kulkarni",
+      "studentEmail": "sneha.kulkarni@christuniversity.in",
+      "className": "2BCOMIF",
+      "roleInEvent": "Hospitality",
+      "claimDate": "2026-12-23",
+      "periods": [
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period12_45PM"
+      ],
+      "attendanceWithoutClaims": 77.5,
+      "attendanceWithClaims": 80.1,
+      "isBelow75Flag": false,
+      "entryStatus": "PRE_APPROVED",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period10_45AM",
+        "Period11_45AM",
+        "Period12_45PM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b4-1",
+      "batchId": "batch-analytica-draft",
+      "regNo": "2412077",
+      "studentName": "Pranav Joshi",
+      "studentEmail": "pranav.joshi@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Organizing Committee",
+      "claimDate": "2026-12-30",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "attendanceWithoutClaims": 84,
+      "attendanceWithClaims": 86.2,
+      "isBelow75Flag": false,
+      "entryStatus": "PRE_SUBMITTED",
+      "inPreApprovalSnapshot": false,
+      "preApprovedPeriods": null,
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b5-1",
+      "batchId": "batch-analytica-kp",
+      "regNo": "2411205",
+      "studentName": "Aarav Patel",
+      "studentEmail": "aarav.patel@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Organizing Committee",
+      "claimDate": "2026-12-14",
+      "periods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "attendanceWithoutClaims": 81.2,
+      "attendanceWithClaims": 83.8,
+      "isBelow75Flag": false,
+      "entryStatus": "VERIFIED_FINAL",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period9_45AM",
+        "Period10_45AM",
+        "Period11_45AM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    },
+    {
+      "id": "e-b5-2",
+      "batchId": "batch-analytica-kp",
+      "regNo": "2411205",
+      "studentName": "Aarav Patel",
+      "studentEmail": "aarav.patel@christuniversity.in",
+      "className": "4BCOMAFA",
+      "roleInEvent": "Organizing Committee",
+      "claimDate": "2026-12-15",
+      "periods": [
+        "Period1_45PM",
+        "Period2_45PM"
+      ],
+      "attendanceWithoutClaims": 81.2,
+      "attendanceWithClaims": 83.8,
+      "isBelow75Flag": false,
+      "entryStatus": "VERIFIED_FINAL",
+      "inPreApprovalSnapshot": true,
+      "preApprovedPeriods": [
+        "Period1_45PM",
+        "Period2_45PM"
+      ],
+      "exclusionReason": null,
+      "createdAt": "2026-12-24T07:40:30.706Z",
+      "updatedAt": "2026-12-24T07:40:30.706Z"
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": 1,
+      "batchId": "batch-docmun-6",
+      "actorEmail": "meera.nair@christuniversity.in",
+      "actorRole": "FACULTY_COORDINATOR",
+      "action": "L1_PRE_APPROVE",
+      "fromStatus": "PENDING_L1_PRE",
+      "toStatus": "PENDING_L2_PRE",
+      "comment": "Verified organizing team list.",
+      "rosterHash": null,
+      "createdAt": "2026-12-16T07:40:30.717Z"
+    },
+    {
+      "id": 2,
+      "batchId": "batch-docmun-6",
+      "actorEmail": "anusha.iyer@christuniversity.in",
+      "actorRole": "ASSOCIATE_HOD",
+      "action": "L2_PRE_APPROVE",
+      "fromStatus": "PENDING_L2_PRE",
+      "toStatus": "PRE_APPROVED",
+      "comment": "Approved including flagged logistics volunteer (71.5%).",
+      "rosterHash": "f87e1d8cb7a4ea3519763dbdb1faa02cea93c278ee5dfefb91b73b65bd606fe2",
+      "createdAt": "2026-12-16T19:40:30.717Z"
+    },
+    {
+      "id": 3,
+      "batchId": "batch-docmun-6",
+      "actorEmail": "meera.nair@christuniversity.in",
+      "actorRole": "FACULTY_COORDINATOR",
+      "action": "L1_POST_VERIFY",
+      "fromStatus": "PENDING_L1_POST",
+      "toStatus": "READY_FOR_OFFICE",
+      "comment": "1 no-show removed; no additions detected.",
+      "rosterHash": "ded70df35193a366d5a3e24559dabefa8227ab95887ded76d8fb4f4495f5022b",
+      "createdAt": "2026-12-22T07:40:30.717Z"
+    },
+    {
+      "id": 4,
+      "batchId": "batch-analytica-summit",
+      "actorEmail": "analytica.lead@christuniversity.in",
+      "actorRole": "CLUB_LEAD",
+      "action": "SUBMIT_PRE",
+      "fromStatus": "DRAFT",
+      "toStatus": "PENDING_L1_PRE",
+      "comment": "Submitted roster with 2 students below 75% physical attendance.",
+      "rosterHash": null,
+      "createdAt": "2026-12-24T03:40:30.717Z"
+    },
+    {
+      "id": 5,
+      "batchId": "batch-cuca-colloquium",
+      "actorEmail": "anusha.iyer@christuniversity.in",
+      "actorRole": "ASSOCIATE_HOD",
+      "action": "L2_PRE_APPROVE",
+      "fromStatus": "PENDING_L2_PRE",
+      "toStatus": "PRE_APPROVED",
+      "comment": "Pre-approval sealed. Gate pass unlocked.",
+      "rosterHash": "8608dcfca2a71d3aa72806f5099a6448f6d74a39001b1645fcb51ea19b6f7dfe",
+      "createdAt": "2026-12-20T19:40:30.717Z"
+    },
+    {
+      "id": 6,
+      "batchId": "batch-analytica-kp",
+      "actorEmail": "doc.office@christuniversity.in",
+      "actorRole": "DOC_OFFICE_ADMIN",
+      "action": "MARK_KP_ENTERED",
+      "fromStatus": "READY_FOR_OFFICE",
+      "toStatus": "ENTERED_IN_KP",
+      "comment": "Entered in KP under IPM App No. 2604615.",
+      "rosterHash": "d2c83115377c1efe2bb95cc59c2915d5a09475d57204fec69ed980077750d85d",
+      "createdAt": "2026-12-18T07:40:30.717Z"
+    },
+    {
+      "id": 7,
+      "batchId": "batch-docmun-6",
+      "actorEmail": "doc.office@christuniversity.in",
+      "actorRole": "DOC_OFFICE_ADMIN",
+      "action": "EXPORT_XLSX",
+      "fromStatus": "READY_FOR_OFFICE",
+      "toStatus": "READY_FOR_OFFICE",
+      "comment": "Downloaded 13-column KP-ready Excel workbook.",
+      "rosterHash": "ded70df35193a366d5a3e24559dabefa8227ab95887ded76d8fb4f4495f5022b",
+      "createdAt": "2026-12-24T07:40:36.960Z"
+    }
+  ],
+  "emailLogs": [
+    {
+      "id": "073f72ea-2872-4011-901a-a58ecfef3a5b",
+      "batchId": "batch-analytica-summit",
+      "to": [
+        "arjun.menon@christuniversity.in",
+        "meera.nair@christuniversity.in",
+        "rohan.kulkarni@christuniversity.in"
+      ],
+      "subject": "[L1 Pre-Approval] DoC Analytica Data Summit (DOC-2026-0042)",
+      "bodyPreview": "A new pre-approval batch with 4 student-day rows (2 flagged <75%) is awaiting first-to-approve L1 sign-off.",
+      "mode": "DEV_LOG",
+      "sentAt": "2026-12-24T03:40:30.718Z"
+    },
+    {
+      "id": "0fbbb75b-33ef-4bf4-bcfa-74979d6ae533",
+      "batchId": "batch-analytica-kp",
+      "to": [
+        "aarav.patel@christuniversity.in"
+      ],
+      "subject": "[KP Entry Complete] SQL & Power BI Bootcamp — Digital Student Copy Ready",
+      "bodyPreview": "Your co-curricular attendance claim under IPM Application No. 2604615 has been entered in KnowledgePro.",
+      "mode": "DEV_LOG",
+      "sentAt": "2026-12-18T07:40:30.718Z"
+    }
+  ],
+  "nextAuditId": 8,
+  "nextBatchSeq": 45
+}
