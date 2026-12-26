@@ -44,7 +44,7 @@ export function ApprovalsQueueView({ user, batches, onNavigate }: ApprovalsQueue
         </h1>
         <p className="text-sm text-slate-600 mt-1">
           {user.role === 'ASSOCIATE_HOD'
-            ? 'Grant L2 pre-approval (seals SHA-256 snapshot), review post-event additions, and handle late override requests.'
+            ? 'Grant L2 pre-approval (digitally verified & locked), review post-event additions, and handle late override requests.'
             : 'First-to-approve L1 routing: whichever mapped coordinator signs off first advances the batch to the Associate HoD.'}
         </p>
       </div>
@@ -92,6 +92,17 @@ export function ApprovalsQueueView({ user, batches, onNavigate }: ApprovalsQueue
                         <span>·</span>
                         <span className="font-semibold text-violet-700">
                           +{b.metrics.addedCount} added post-event
+                        </span>
+                      </>
+                    )}
+                    {(b.daySheets ?? []).some((s) => s.ipmApplicationNo) && (
+                      <>
+                        <span>·</span>
+                        <span className="font-mono font-semibold text-amber-900 bg-[#FEF9C3] px-1.5 py-0.5 rounded">
+                          {(b.daySheets ?? [])
+                            .map((s) => s.ipmApplicationNo)
+                            .filter(Boolean)
+                            .join(', ')}
                         </span>
                       </>
                     )}
@@ -163,6 +174,7 @@ export function ApprovalDecisionView({
   const [notice, setNotice] = useState<string | null>(null);
   const [filterFlagged, setFilterFlagged] = useState(false);
   const [filterDelta, setFilterDelta] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string>('');
   const [modal, setModal] = useState<
     null | 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT' | 'LATE_OVERRIDE'
   >(null);
@@ -185,6 +197,44 @@ export function ApprovalDecisionView({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const dateSheets = useMemo(() => {
+    if (!batch) return [];
+    if (batch.daySheets && batch.daySheets.length > 0) {
+      return [...batch.daySheets].sort((a, b) => a.claimDate.localeCompare(b.claimDate));
+    }
+    const dates = Array.from(new Set((batch.entries ?? []).map((e) => e.claimDate))).sort();
+    return dates.map((d, idx) => {
+      const rows = (batch.entries ?? []).filter((e) => e.claimDate === d);
+      const active = rows.filter(
+        (e) => e.entryStatus !== 'REMOVED_BY_APPROVER' && e.entryStatus !== 'REMOVED_POST_EVENT'
+      );
+      return {
+        id: d,
+        batchId: batch.id,
+        claimDate: d,
+        sheetCode: `${batch.batchCode}-D${idx + 1}`,
+        ipmApplicationNo: null,
+        kpEnteredBy: null,
+        kpEnteredAt: null,
+        studentCount: new Set(active.map((e) => e.regNo)).size,
+        activeRows: active.length,
+        totalRows: rows.length,
+        flaggedCount: active.filter((e) => e.isBelow75Flag).length,
+        removedCount: rows.length - active.length,
+        addedCount: rows.filter((e) => e.entryStatus === 'ADDED_POST_EVENT').length,
+        createdAt: '',
+        updatedAt: '',
+      };
+    });
+  }, [batch]);
+
+  useEffect(() => {
+    if (dateSheets.length === 0) return;
+    setSelectedDate((prev) =>
+      prev && dateSheets.some((s) => s.claimDate === prev) ? prev : dateSheets[0].claimDate
+    );
+  }, [dateSheets]);
 
   const handleExclude = async (entryId: string) => {
     if (!batch) return;
@@ -275,7 +325,11 @@ export function ApprovalDecisionView({
     return <div className="p-6 bg-white border border-slate-200 rounded-lg text-sm">{error}</div>;
   }
 
+  const activeSheet =
+    dateSheets.find((s) => s.claimDate === selectedDate) ?? dateSheets[0] ?? null;
+
   const displayedEntries = (batch.entries ?? []).filter((e) => {
+    if (activeSheet && e.claimDate !== activeSheet.claimDate) return false;
     if (filterFlagged && !e.isBelow75Flag) return false;
     if (filterDelta && e.entryStatus !== 'ADDED_POST_EVENT') return false;
     return true;
@@ -309,14 +363,25 @@ export function ApprovalDecisionView({
               <span className="font-mono tabular-nums">
                 {batch.metrics.totalStudents} Students ({batch.metrics.activeRows} Student-Days)
               </span>
-              {batch.ipmApplicationNo && (
+              {dateSheets.some((s) => s.ipmApplicationNo) ? (
+                <>
+                  <span>·</span>
+                  <span className="font-mono font-semibold text-amber-900 bg-[#FEF9C3] px-1.5 py-0.5 rounded">
+                    IPM{' '}
+                    {dateSheets
+                      .filter((s) => s.ipmApplicationNo)
+                      .map((s) => s.ipmApplicationNo)
+                      .join(', ')}
+                  </span>
+                </>
+              ) : batch.ipmApplicationNo ? (
                 <>
                   <span>·</span>
                   <span className="font-mono font-semibold text-[#0B2545]">
                     IPM {batch.ipmApplicationNo}
                   </span>
                 </>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -434,8 +499,84 @@ export function ApprovalDecisionView({
         </div>
       )}
 
-      {/* Review Roster Table */}
+      {/* Individual Daily Claim Sheet Tabs (Strictly 1 Date per Sheet) */}
+      {dateSheets.length > 0 && (
+        <div className="space-y-3">
+          {dateSheets.length > 1 && (
+            <div className="px-4 py-2.5 rounded-lg bg-[#EEF3F9] border border-[#0B2545]/15 text-xs text-[#0B2545] font-medium">
+              Multi-day event — split into <span className="font-bold">{dateSheets.length}</span> individual daily claim sheets (1 date per sheet, each reviewed &amp; submitted separately).
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+            {dateSheets.map((ds) => {
+              const isSelected = activeSheet?.claimDate === ds.claimDate;
+              return (
+                <button
+                  key={ds.claimDate}
+                  type="button"
+                  onClick={() => setSelectedDate(ds.claimDate)}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md border text-xs font-semibold transition-colors ${
+                    isSelected
+                      ? 'bg-[#0B2545] border-[#0B2545] text-white'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="font-mono">{formatDateDDMMYYYY(ds.claimDate)}</span>
+                  <span
+                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                      isSelected ? 'bg-white/15 text-slate-100' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {ds.sheetCode}
+                  </span>
+                  <span className={isSelected ? 'text-[#FEF08A]' : 'text-slate-500'}>
+                    {ds.activeRows} row{ds.activeRows === 1 ? '' : 's'}
+                  </span>
+                  {ds.flaggedCount > 0 && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                        isSelected
+                          ? 'bg-amber-400 text-[#0B2545]'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {ds.flaggedCount} &lt;75%
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Review Roster Table (Single Active Date Sheet) */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        {activeSheet && (
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-bold text-[#0B2545]">
+                Claim Sheet: <span className="font-mono">{formatDateDDMMYYYY(activeSheet.claimDate)}</span>
+              </span>
+              <span className="text-slate-400">·</span>
+              <span className="font-mono text-slate-600">{activeSheet.sheetCode}</span>
+              <span className="text-slate-400">·</span>
+              {activeSheet.ipmApplicationNo ? (
+                <span className="font-mono font-semibold text-amber-900 bg-[#FEF9C3] border border-[#EAB308]/40 px-2 py-0.5 rounded">
+                  Yellow Form App No.: {activeSheet.ipmApplicationNo}
+                </span>
+              ) : (
+                <span className="font-sans font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                  Legacy draft — Missing App No.
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] font-medium text-slate-500">
+              {displayedEntries.length} row(s) on this date sheet
+            </span>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -444,7 +585,8 @@ export function ApprovalDecisionView({
                 <th className="py-2.5 px-4 whitespace-nowrap">Student &amp; Class</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">Date</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">Periods</th>
-                <th className="py-2.5 px-4 whitespace-nowrap text-right">Att. % (Cur / Claim)</th>
+                <th className="py-2.5 px-4 whitespace-nowrap text-right">Without Claims (%)</th>
+                <th className="py-2.5 px-4 whitespace-nowrap text-right">With Claims (%)</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">State</th>
                 {canReviewChanges && (
                   <th className="py-2.5 px-4 whitespace-nowrap text-right">Action</th>
@@ -480,6 +622,14 @@ export function ApprovalDecisionView({
                       <div className="text-[11px] text-slate-500">
                         {entry.className} · {entry.roleInEvent}
                       </div>
+                      {entry.submittedByEmail && (
+                        <div
+                          title={`Entered by ${entry.submittedByEmail}`}
+                          className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[240px]"
+                        >
+                          Entered by <span className="font-mono">{entry.submittedByEmail}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 font-mono tabular-nums whitespace-nowrap">
                       {formatDateDDMMYYYY(entry.claimDate)}
@@ -488,16 +638,15 @@ export function ApprovalDecisionView({
                       {entry.periods.join(', ')}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                      <span className={entry.isBelow75Flag ? 'font-bold text-amber-900' : 'text-slate-900'}>
-                        {entry.attendanceWithoutClaims.toFixed(1)}%
-                      </span>
-                      <span className="text-slate-400 mx-1">/</span>
-                      <span>{entry.attendanceWithClaims.toFixed(1)}%</span>
-                      {entry.isBelow75Flag && (
-                        <div className="mt-0.5">
-                          <Below75Flag compact />
-                        </div>
-                      )}
+                      <div className="inline-flex flex-col items-end gap-0.5">
+                        <span className={entry.isBelow75Flag ? 'font-bold text-red-700' : 'text-slate-900'}>
+                          {entry.attendanceWithoutClaims.toFixed(1)}%
+                        </span>
+                        {entry.isBelow75Flag && <Below75Flag compact />}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap text-slate-800">
+                      {entry.attendanceWithClaims.toFixed(1)}%
                     </td>
                     <td className="py-2.5 px-4 whitespace-nowrap">
                       <span className={ENTRY_STATE_LABELS[entry.entryStatus].className}>
@@ -521,6 +670,16 @@ export function ApprovalDecisionView({
                   </tr>
                 );
               })}
+              {displayedEntries.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={canReviewChanges ? 8 : 7}
+                    className="py-10 px-4 text-center text-sm text-slate-500"
+                  >
+                    No matching entries on this daily claim sheet.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -556,7 +715,7 @@ export function ApprovalDecisionView({
                 <p className="text-xs text-slate-700 leading-relaxed">
                   Approving binds your verified institutional identity (<span className="font-mono font-semibold">{user.email}</span>) and exact IST timestamp into the immutable audit log.
                   {approveAction === 'L2_PRE_APPROVE' &&
-                    ' A SHA-256 hash of the active roster will be permanently sealed and the live QR Gate Pass unlocked.'}
+                    ' The active roster will be digitally locked against tampering and the live QR Gate Pass unlocked.'}
                   {approveAction === 'L1_POST_VERIFY' && batch.metrics.addedCount > 0 &&
                     ' Added post-event rows were detected — this batch will automatically route to the Associate HoD for delta review.'}
                 </p>

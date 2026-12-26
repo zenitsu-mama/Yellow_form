@@ -152,6 +152,7 @@ export const claimEntries = pgTable(
     regNo: text('reg_no').notNull(),
     studentName: text('student_name').notNull(),
     studentEmail: text('student_email'),
+    submittedByEmail: text('submitted_by_email'),
     className: text('class_name').notNull(),
     roleInEvent: text('role_in_event').default('Volunteer').notNull(),
     claimDate: text('claim_date').notNull(), // YYYY-MM-DD
@@ -170,6 +171,28 @@ export const claimEntries = pgTable(
     uniqueIndex('uq_batch_reg_date').on(table.batchId, table.regNo, table.claimDate),
     index('idx_entries_reg_date').on(table.regNo, table.claimDate),
     index('idx_entries_batch_state').on(table.batchId, table.entryStatus),
+  ]
+);
+
+// 5b. Daily Claim Sheets (strictly 1 date per claim sheet; unique per batch + claim_date)
+export const batchDaySheets = pgTable(
+  'batch_day_sheets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => claimBatches.id, { onDelete: 'cascade' }),
+    claimDate: text('claim_date').notNull(), // YYYY-MM-DD
+    sheetCode: text('sheet_code').notNull().unique(),
+    ipmApplicationNo: text('ipm_application_no').unique(),
+    kpEnteredBy: text('kp_entered_by').references(() => usersRoles.email),
+    kpEnteredAt: timestamp('kp_entered_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_batch_day_sheet').on(table.batchId, table.claimDate),
+    index('idx_day_sheets_batch').on(table.batchId),
   ]
 );
 
@@ -208,7 +231,12 @@ export const clubsRelations = relations(clubs, ({ many }) => ({
 export const batchesRelations = relations(claimBatches, ({ one, many }) => ({
   club: one(clubs, { fields: [claimBatches.clubId], references: [clubs.id] }),
   entries: many(claimEntries),
+  daySheets: many(batchDaySheets),
   auditLogs: many(approvalAuditLogs),
+}));
+
+export const batchDaySheetsRelations = relations(batchDaySheets, ({ one }) => ({
+  batch: one(claimBatches, { fields: [batchDaySheets.batchId], references: [claimBatches.id] }),
 }));
 
 export const entriesRelations = relations(claimEntries, ({ one }) => ({

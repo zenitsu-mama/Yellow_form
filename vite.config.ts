@@ -5,7 +5,14 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const devAuthBypass =
+    process.env.DEV_AUTH_BYPASS !== 'false' &&
+    (process.env.NODE_ENV !== 'production' ||
+      process.env.ALLOW_DEV_AUTH_BYPASS_IN_PROD === 'true');
   return {
+    define: {
+      __DEV_AUTH_BYPASS__: JSON.stringify(devAuthBypass),
+    },
     plugins: [
       react(),
       tailwindcss(),

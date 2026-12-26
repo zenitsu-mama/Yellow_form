@@ -21,6 +21,8 @@ interface ShellProps {
   pendingApprovalsCount?: number;
   readyOfficeCount?: number;
   headerAction?: ReactNode;
+  devBanner?: ReactNode;
+  devBypassMode?: boolean;
   children: ReactNode;
 }
 
@@ -33,6 +35,8 @@ export function Shell({
   pendingApprovalsCount = 0,
   readyOfficeCount = 0,
   headerAction,
+  devBanner,
+  devBypassMode = false,
   children,
 }: ShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -54,10 +58,7 @@ export function Shell({
       label: 'New Batch',
       path: '/batches/new',
       icon: PlusCircle,
-      show:
-        user.role === 'CLUB_LEAD' ||
-        user.role === 'ASSOCIATE_HOD' ||
-        user.role === 'DOC_OFFICE_ADMIN',
+      show: user.role === 'CLUB_LEAD',
     },
     {
       label: 'Approvals',
@@ -148,18 +149,25 @@ export function Shell({
           className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium text-slate-200 bg-white/8 hover:bg-white/15 transition-colors whitespace-nowrap shrink-0"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Sign out / Switch role</span>
+          <span>{devBypassMode ? 'Reset to Office Admin' : 'Sign out / Switch role'}</span>
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F7F8FA]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[248px] shrink-0 sticky top-0 h-screen">
-        {renderSidebarContent()}
-      </aside>
+    <div className="min-h-screen flex flex-col bg-[#F7F8FA]">
+      {devBanner}
+      <div className="flex-1 flex min-h-0">
+        {/* Desktop Sidebar */}
+        <aside
+          className={cn(
+            'hidden lg:block w-[248px] shrink-0 sticky',
+            devBanner ? 'top-9 h-[calc(100vh-2.25rem)]' : 'top-0 h-screen'
+          )}
+        >
+          {renderSidebarContent()}
+        </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
@@ -184,7 +192,12 @@ export function Shell({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4">
+        <header
+          className={cn(
+            'sticky z-30 h-14 bg-white border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4',
+            devBanner ? 'top-9' : 'top-0'
+          )}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
@@ -219,9 +232,10 @@ export function Shell({
           )}
         </header>
 
-        <main className="flex-1 w-full max-w-[1260px] mx-auto px-4 lg:px-8 py-6">
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-5 lg:px-10 py-8">
           {children}
         </main>
+      </div>
       </div>
     </div>
   );

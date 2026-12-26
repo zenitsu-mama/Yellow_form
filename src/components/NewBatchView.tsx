@@ -1,6 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { AlertCircle, CheckCircle2, FileText } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import type { ActivityCategory, Club, EnrichedBatch, SessionUser } from '../lib/types';
+import { IPM_APP_NO_REGEX, enumerateDates, formatDateDDMMYYYY } from '../lib/validation';
 
 interface NewBatchViewProps {
   user: SessionUser;
@@ -21,6 +23,7 @@ export function NewBatchView({ user, onCreated, onCancel }: NewBatchViewProps) {
     const dt = new Date(Date.now() + 3 * 86400000);
     return dt.toISOString().slice(0, 10);
   });
+  const [dayIpmMap, setDayIpmMap] = useState<Record<string, string>>({});
   const [purpose, setPurpose] = useState('');
   const [additionalDetails, setAdditionalDetails] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +41,59 @@ export function NewBatchView({ user, onCreated, onCancel }: NewBatchViewProps) {
       .catch(() => {});
   }, [clubId, user.clubId]);
 
+  const eventDates = useMemo(() => {
+    if (!eventStartDate || !eventEndDate || eventEndDate < eventStartDate) return [];
+    return enumerateDates(eventStartDate, eventEndDate);
+  }, [eventStartDate, eventEndDate]);
+
+  const dayValidation = useMemo(() => {
+    const errors: Record<string, string> = {};
+    const seen = new Map<string, string>();
+    let validCount = 0;
+
+    for (const date of eventDates) {
+      const val = (dayIpmMap[date] ?? '').trim();
+      if (!val) {
+        errors[date] = 'Required (7 digits)';
+        continue;
+      }
+      if (!IPM_APP_NO_REGEX.test(val)) {
+        errors[date] = 'Must be exactly 7 digits (e.g. 2604792)';
+        continue;
+      }
+      const prevDate = seen.get(val);
+      if (prevDate) {
+        const msg = `Duplicate of ${formatDateDDMMYYYY(prevDate)} — each date needs a unique number`;
+        errors[date] = msg;
+        if (!errors[prevDate]) {
+          errors[prevDate] = `Duplicate of ${formatDateDDMMYYYY(date)} — each date needs a unique number`;
+        }
+        continue;
+      }
+      seen.set(val, date);
+      validCount += 1;
+    }
+
+    const allValid = eventDates.length > 0 && Object.keys(errors).length === 0;
+    return { errors, allValid, validCount };
+  }, [eventDates, dayIpmMap]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (!dayValidation.allValid) {
+      setError('Enter a unique 7-digit Yellow Form Application No. for every event date before creating the batch.');
+      return;
+    }
+
     setSubmitting(true);
     try {
+      const daySheets = eventDates.map((d) => ({
+        claimDate: d,
+        ipmApplicationNo: (dayIpmMap[d] ?? '').trim(),
+      }));
+
       const res = await apiRequest<{ batch: EnrichedBatch }>('/api/batches', {
         method: 'POST',
         body: JSON.stringify({
@@ -53,6 +104,7 @@ export function NewBatchView({ user, onCreated, onCancel }: NewBatchViewProps) {
           eventEndDate,
           purpose,
           additionalDetails: additionalDetails || null,
+          daySheets,
         }),
       });
       onCreated(res.batch);
@@ -70,7 +122,7 @@ export function NewBatchView({ user, onCreated, onCancel }: NewBatchViewProps) {
           Create Event Claim Batch
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Set event dates and activity details. Once created, you can share a live volunteer self-entry link or bulk-import a CSV/Excel roster.
+          Set event dates and assign each day&apos;s unique 7-digit Yellow Form (IPM) Application No. upfront. Daily claim sheets and the volunteer invite link will be created immediately.
         </p>
       </div>
 
@@ -171,6 +223,91 @@ export function NewBatchView({ user, onCreated, onCancel }: NewBatchViewProps) {
           </div>
         </div>
 
+        {/* Dynamic Per-Day Yellow Form Application Numbers */}
+        <div className="rounded-lg border border-[#EAB308]/50 bg-[#FEF9C3]/40 p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#0B2545] flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-[#0B2545]" />
+                <span>Daily Yellow Form Application Numbers</span>
+              </h2>
+              <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
+                Enter the unique 7-digit red pre-printed number from the top-right of each event day&apos;s physical Yellow Form (IPM). One date = one claim sheet = one unique Application No.
+              </p>
+            </div>
+            <span
+              className={`text-xs font-mono font-semibold px-2 py-0.5 rounded border whitespace-nowrap ${
+                dayValidation.allValid
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-white border-amber-300 text-amber-900'
+              }`}
+            >
+              {dayValidation.validCount} / {eventDates.length} assigned
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {eventDates.map((d, idx) => {
+              const value = dayIpmMap[d] ?? '';
+              const fieldError = value.length > 0 ? dayValidation.errors[d] : undefined;
+              const isValid = IPM_APP_NO_REGEX.test(value) && !dayValidation.errors[d];
+
+              return (
+                <div
+                  key={d}
+                  className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#0B2545] flex items-center gap-2">
+                      <span>Day {idx + 1}</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span className="font-mono">{formatDateDDMMYYYY(d)}</span>
+                      <span className="text-[11px] font-normal text-slate-500">
+                        (Sheet D{idx + 1})
+                      </span>
+                    </div>
+                    {fieldError && (
+                      <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-red-700">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{fieldError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={7}
+                      required
+                      aria-label={`Yellow Form Application No. for Day ${idx + 1} (${formatDateDDMMYYYY(d)})`}
+                      value={value}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 7);
+                        setDayIpmMap((prev) => ({ ...prev, [d]: digits }));
+                        setError(null);
+                      }}
+                      placeholder="e.g. 2604801"
+                      className={`h-9 w-36 px-3 rounded-md border font-mono text-sm tracking-wider text-[#0B2545] focus:border-[#0B2545] ${
+                        fieldError
+                          ? 'border-red-400 bg-red-50/40'
+                          : isValid
+                          ? 'border-emerald-400 bg-emerald-50/30'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    />
+                    {isValid ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
             Purpose (Pre-Approval Form Header)
@@ -214,10 +351,10 @@ export function NewBatchView({ user, onCreated, onCancel }: NewBatchViewProps) {
           </button>
           <button
             type="submit"
-            disabled={submitting}
-            className="px-5 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] disabled:opacity-60 text-white text-sm font-semibold"
+            disabled={submitting || !dayValidation.allValid}
+            className="px-5 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] disabled:opacity-50 text-white text-sm font-semibold"
           >
-            {submitting ? 'Creating...' : 'Create Draft Batch'}
+            {submitting ? 'Creating Batch & Sheets...' : 'Create Event Batch & Generate Invite Link'}
           </button>
         </div>
       </form>

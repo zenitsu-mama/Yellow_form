@@ -16,6 +16,7 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
   const [data, setData] = useState<PublicVerifyResponse | null>(null);
   const [qrUrl, setQrUrl] = useState<string>('');
   const [search, setSearch] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -35,11 +36,47 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
       .catch(() => {});
   }, [batchCode]);
 
+  const dateTabs = useMemo(() => {
+    if (!data) return [];
+    const activeAll = data.entries.filter(
+      (e) => e.entryStatus !== 'REMOVED_BY_APPROVER' && e.entryStatus !== 'REMOVED_POST_EVENT'
+    );
+    if (data.daySheets && data.daySheets.length > 0) {
+      return [...data.daySheets]
+        .sort((a, b) => a.claimDate.localeCompare(b.claimDate))
+        .map((s) => ({
+          claimDate: s.claimDate,
+          sheetCode: s.sheetCode,
+          ipmApplicationNo: s.ipmApplicationNo,
+          count: activeAll.filter((e) => e.claimDate === s.claimDate).length,
+        }));
+    }
+    const dates = Array.from(new Set(activeAll.map((e) => e.claimDate))).sort();
+    return dates.map((d, idx) => ({
+      claimDate: d,
+      sheetCode: `${data.batchCode}-D${idx + 1}`,
+      ipmApplicationNo: null,
+      count: activeAll.filter((e) => e.claimDate === d).length,
+    }));
+  }, [data]);
+
+  useEffect(() => {
+    if (dateTabs.length === 0) return;
+    setSelectedDate((prev) =>
+      prev && dateTabs.some((t) => t.claimDate === prev) ? prev : dateTabs[0].claimDate
+    );
+  }, [dateTabs]);
+
+  const activeTab = dateTabs.find((t) => t.claimDate === selectedDate) ?? dateTabs[0] ?? null;
+
   const activeEntries = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
     return data.entries.filter((e) => {
       if (e.entryStatus === 'REMOVED_BY_APPROVER' || e.entryStatus === 'REMOVED_POST_EVENT') {
+        return false;
+      }
+      if (activeTab && e.claimDate !== activeTab.claimDate) {
         return false;
       }
       if (!q) return true;
@@ -49,7 +86,7 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
         e.className.toLowerCase().includes(q)
       );
     });
-  }, [data, search]);
+  }, [data, search, activeTab]);
 
   const isValidExemption =
     data &&
@@ -114,11 +151,23 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
                   </div>
                   <div className="pt-1 flex flex-wrap items-center gap-2">
                     <StatusTag status={data.status} />
-                    {data.ipmApplicationNo && (
+                    {dateTabs.some((t) => t.ipmApplicationNo) ? (
+                      dateTabs.map((t) =>
+                        t.ipmApplicationNo ? (
+                          <span
+                            key={t.claimDate}
+                            className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-[#EAB308] text-[#0B2545]"
+                          >
+                            {dateTabs.length > 1 ? `${formatDateDDMMYYYY(t.claimDate)}: ` : 'IPM App No. '}
+                            {t.ipmApplicationNo}
+                          </span>
+                        ) : null
+                      )
+                    ) : data.ipmApplicationNo ? (
                       <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-[#EAB308] text-[#0B2545]">
                         IPM App No. {data.ipmApplicationNo}
                       </span>
-                    )}
+                    ) : null}
                   </div>
                 </div>
 
@@ -173,21 +222,86 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
                   </div>
                 </div>
               </div>
-              {data.preApprovalHash && (
-                <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] font-mono text-slate-500 break-all">
-                  SHA-256 Pre-Approval Seal: {data.preApprovalHash}
+              {(data.isSealed || data.isFinalSealed) && (
+                <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-emerald-200 bg-emerald-50 font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>
+                      {data.isFinalSealed
+                        ? 'Final Approval Sealed · Locked & Tamper-Protected'
+                        : 'Digitally Verified · Locked & Tamper-Protected'}
+                    </span>
+                  </span>
                 </div>
               )}
             </div>
+
+            {/* Individual Daily Sheet Tabs (Attendance % Intentionally Masked) */}
+            {dateTabs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {dateTabs.map((tab) => {
+                  const isSelected = activeTab?.claimDate === tab.claimDate;
+                  return (
+                    <button
+                      key={tab.claimDate}
+                      type="button"
+                      onClick={() => setSelectedDate(tab.claimDate)}
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md border text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? 'bg-[#0B2545] border-[#0B2545] text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="font-mono">{formatDateDDMMYYYY(tab.claimDate)}</span>
+                      <span
+                        className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                          isSelected ? 'bg-white/15 text-slate-100' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {tab.sheetCode}
+                      </span>
+                      <span className={isSelected ? 'text-[#FEF08A]' : 'text-slate-500'}>
+                        {tab.count} row{tab.count === 1 ? '' : 's'}
+                      </span>
+                      {tab.ipmApplicationNo && (
+                        <span
+                          className={`font-mono text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            isSelected
+                              ? 'bg-[#EAB308] text-[#0B2545]'
+                              : 'bg-[#FEF9C3] text-amber-900 border border-[#EAB308]/40'
+                          }`}
+                        >
+                          {tab.ipmApplicationNo}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Searchable Approved Roster (Attendance % Intentionally Masked) */}
             <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-[#0B2545]">
-                    Approved Volunteers ({activeEntries.length} rows)
+                    Approved Volunteers
+                    {activeTab ? ` — ${formatDateDDMMYYYY(activeTab.claimDate)}` : ''} (
+                    {activeEntries.length} row{activeEntries.length === 1 ? '' : 's'})
                   </h2>
                   <p className="text-[11px] text-slate-500">
+                    {activeTab ? (
+                      <>
+                        Sheet <span className="font-mono font-semibold">{activeTab.sheetCode}</span>
+                        {activeTab.ipmApplicationNo && (
+                          <>
+                            {' '}
+                            · IPM <span className="font-mono font-semibold">{activeTab.ipmApplicationNo}</span>
+                          </>
+                        )}{' '}
+                        ·{' '}
+                      </>
+                    ) : null}
                     Student attendance percentages are intentionally masked on this public verification page for privacy.
                   </p>
                 </div>

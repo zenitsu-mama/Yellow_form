@@ -4,6 +4,9 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- Enums
+-- NOTE: STUDENT is retained only for legacy enum compatibility and is NOT a main portal login role.
+-- Active portal roles: CLUB_LEAD, FACULTY_COORDINATOR, ASSOCIATE_HOD, DOC_OFFICE_ADMIN.
+-- Volunteers submit team entries via /join/[inviteToken] using any verified @christuniversity.in email.
 CREATE TYPE user_role AS ENUM (
   'STUDENT', 'CLUB_LEAD', 'FACULTY_COORDINATOR', 'ASSOCIATE_HOD', 'DOC_OFFICE_ADMIN'
 );

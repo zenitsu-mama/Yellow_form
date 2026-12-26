@@ -98,6 +98,16 @@ export const christEmailSchema = z
   .toLowerCase()
   .regex(CHRIST_EMAIL_REGEX, 'Only @christuniversity.in accounts are permitted.');
 
+export const ipmApplicationNoSchema = z
+  .string()
+  .trim()
+  .regex(IPM_APP_NO_REGEX, 'IPM Application No. must be exactly 7 digits (e.g. 2604792)');
+
+export const createBatchDaySheetSchema = z.object({
+  claimDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'),
+  ipmApplicationNo: ipmApplicationNoSchema,
+});
+
 export const createBatchSchema = z
   .object({
     clubId: z.string().min(1, 'Select a club'),
@@ -107,10 +117,71 @@ export const createBatchSchema = z
     additionalDetails: z.string().trim().max(1000).optional().nullable(),
     eventStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'),
     eventEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'),
+    daySheets: z
+      .array(createBatchDaySheetSchema)
+      .min(1, 'Enter a 7-digit Yellow Form Application No. for each event date'),
   })
-  .refine((data) => data.eventEndDate >= data.eventStartDate, {
-    message: 'End date must be on or after the start date',
-    path: ['eventEndDate'],
+  .superRefine((data, ctx) => {
+    if (data.eventEndDate < data.eventStartDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'End date must be on or after the start date',
+        path: ['eventEndDate'],
+      });
+      return;
+    }
+
+    const expectedDates = enumerateDates(data.eventStartDate, data.eventEndDate);
+    if (expectedDates.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Invalid event date range',
+        path: ['eventStartDate'],
+      });
+      return;
+    }
+
+    const expectedSet = new Set(expectedDates);
+    const seenDates = new Set<string>();
+    const seenIpms = new Map<string, string>();
+
+    data.daySheets.forEach((ds, idx) => {
+      if (!expectedSet.has(ds.claimDate)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Date ${ds.claimDate} is outside the event range (${data.eventStartDate} to ${data.eventEndDate}).`,
+          path: ['daySheets', idx, 'claimDate'],
+        });
+      }
+      if (seenDates.has(ds.claimDate)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate day sheet entry for date ${ds.claimDate}.`,
+          path: ['daySheets', idx, 'claimDate'],
+        });
+      }
+      seenDates.add(ds.claimDate);
+
+      const prevDate = seenIpms.get(ds.ipmApplicationNo);
+      if (prevDate) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Application No. ${ds.ipmApplicationNo} is duplicated across ${formatDateDDMMYYYY(prevDate)} and ${formatDateDDMMYYYY(ds.claimDate)}. Each date requires a unique 7-digit number.`,
+          path: ['daySheets', idx, 'ipmApplicationNo'],
+        });
+      } else {
+        seenIpms.set(ds.ipmApplicationNo, ds.claimDate);
+      }
+    });
+
+    const missingDates = expectedDates.filter((d) => !seenDates.has(d));
+    if (missingDates.length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Missing 7-digit Yellow Form Application No. for date(s): ${missingDates.map(formatDateDDMMYYYY).join(', ')}.`,
+        path: ['daySheets'],
+      });
+    }
   });
 
 export const entryInputSchema = z
@@ -168,10 +239,55 @@ export const selfEntrySchema = z
     path: ['attendanceWithClaims'],
   });
 
-export const ipmApplicationNoSchema = z
-  .string()
-  .trim()
-  .regex(IPM_APP_NO_REGEX, 'IPM Application No. must be exactly 7 digits (e.g. 2604792)');
+export const teamJoinDateSelectionSchema = z.object({
+  claimDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid claim date format'),
+  periods: z
+    .array(z.enum(ALL_PERIODS))
+    .min(1, 'Select at least 1 period')
+    .max(6, 'Maximum 6 periods per student-day')
+    .refine((arr) => new Set(arr).size === arr.length, {
+      message: 'Duplicate period codes are not allowed for the same date',
+    }),
+});
+
+export const teamJoinEntrySchema = z
+  .object({
+    regNo: z.string().trim().regex(REG_NO_REGEX, 'Register No. must be exactly 7 digits'),
+    studentName: z.string().trim().min(2, 'Enter student name').max(100),
+    studentEmail: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(CHRIST_EMAIL_REGEX, 'Teammate email must end with @christuniversity.in')
+      .optional()
+      .nullable()
+      .or(z.literal('')),
+    className: z.string().trim().min(3, 'Select a valid DoC class code').max(20),
+    roleInEvent: z.string().trim().min(2).max(50).default('Volunteer'),
+    attendanceWithoutClaims: z.coerce
+      .number()
+      .min(0, 'Must be between 0 and 100')
+      .max(100, 'Must be between 0 and 100'),
+    attendanceWithClaims: z.coerce
+      .number()
+      .min(0, 'Must be between 0 and 100')
+      .max(100, 'Must be between 0 and 100'),
+    dateSelections: z
+      .array(teamJoinDateSelectionSchema)
+      .min(1, 'Select at least one date and period'),
+  })
+  .refine((d) => d.attendanceWithClaims >= d.attendanceWithoutClaims, {
+    message: 'Attendance with claims must be ≥ attendance without claims',
+    path: ['attendanceWithClaims'],
+  });
+
+export const teamJoinSubmissionSchema = z.object({
+  entries: z
+    .array(teamJoinEntrySchema)
+    .min(1, 'Add at least 1 team member row')
+    .max(100, 'Maximum 100 member rows per submission'),
+});
+
 
 export function formatDateDDMMYYYY(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());

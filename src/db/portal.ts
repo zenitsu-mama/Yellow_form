@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   approvalAuditLogs,
+  batchDaySheets,
   claimBatches,
   claimEntries,
   clubFacultyMap,
@@ -13,6 +14,7 @@ import {
 } from './schema.ts';
 import type {
   AuditLog,
+  BatchDaySheet,
   BatchMetrics,
   BatchStatus,
   ClaimBatch,
@@ -81,6 +83,7 @@ export function mapEntryRow(row: typeof claimEntries.$inferSelect): ClaimEntry {
     regNo: row.regNo,
     studentName: row.studentName,
     studentEmail: row.studentEmail,
+    submittedByEmail: row.submittedByEmail ?? null,
     className: row.className,
     roleInEvent: row.roleInEvent,
     claimDate: row.claimDate,
@@ -169,14 +172,136 @@ export function computeBatchMetrics(entries: ClaimEntry[]): BatchMetrics {
   };
 }
 
+export function buildDaySheetsForEntries(
+  sheetRows: (typeof batchDaySheets.$inferSelect)[],
+  entries: ClaimEntry[]
+): BatchDaySheet[] {
+  const byDate = new Map<string, ClaimEntry[]>();
+  for (const e of entries) {
+    const list = byDate.get(e.claimDate) ?? [];
+    list.push(e);
+    byDate.set(e.claimDate, list);
+  }
+  return [...sheetRows]
+    .sort((a, b) => a.claimDate.localeCompare(b.claimDate))
+    .map((s) => {
+      const dateEntries = byDate.get(s.claimDate) ?? [];
+      const active = dateEntries.filter(
+        (e) => e.entryStatus !== 'REMOVED_BY_APPROVER' && e.entryStatus !== 'REMOVED_POST_EVENT'
+      );
+      return {
+        id: s.id,
+        batchId: s.batchId,
+        claimDate: s.claimDate,
+        sheetCode: s.sheetCode,
+        ipmApplicationNo: s.ipmApplicationNo,
+        kpEnteredBy: s.kpEnteredBy,
+        kpEnteredAt: s.kpEnteredAt ? s.kpEnteredAt.toISOString() : null,
+        studentCount: new Set(active.map((e) => e.regNo)).size,
+        activeRows: active.length,
+        totalRows: dateEntries.length,
+        flaggedCount: active.filter((e) => e.isBelow75Flag).length,
+        removedCount: dateEntries.filter(
+          (e) => e.entryStatus === 'REMOVED_BY_APPROVER' || e.entryStatus === 'REMOVED_POST_EVENT'
+        ).length,
+        addedCount: dateEntries.filter((e) => e.entryStatus === 'ADDED_POST_EVENT').length,
+        createdAt: s.createdAt.toISOString(),
+        updatedAt: s.updatedAt.toISOString(),
+      };
+    });
+}
+
+export async function syncBatchDaySheets(batchId: string): Promise<(typeof batchDaySheets.$inferSelect)[]> {
+  try {
+    const [batch] = await db
+      .select()
+      .from(claimBatches)
+      .where(eq(claimBatches.id, batchId))
+      .limit(1);
+    if (!batch) return [];
+
+    const entryDatesRows = await db
+      .select({ claimDate: claimEntries.claimDate })
+      .from(claimEntries)
+      .where(eq(claimEntries.batchId, batchId));
+
+    const distinctDates = Array.from(new Set(entryDatesRows.map((r) => r.claimDate))).sort();
+
+    const existingSheets = await db
+      .select()
+      .from(batchDaySheets)
+      .where(eq(batchDaySheets.batchId, batchId))
+      .orderBy(asc(batchDaySheets.claimDate));
+
+    const existingByDate = new Map(existingSheets.map((s) => [s.claimDate, s]));
+    const usedCodes = new Set(existingSheets.map((s) => s.sheetCode));
+    const missingDates = distinctDates.filter((d) => !existingByDate.has(d));
+
+    if (missingDates.length > 0) {
+      let seq = 1;
+      for (const d of missingDates) {
+        let code = `${batch.batchCode}-D${seq}`;
+        while (usedCodes.has(code)) {
+          seq += 1;
+          code = `${batch.batchCode}-D${seq}`;
+        }
+        // Check if this single-date batch can safely inherit its legacy IPM Application No.
+        const canInheritIpm =
+          distinctDates.length === 1 &&
+          Boolean(batch.ipmApplicationNo) &&
+          existingSheets.length === 0;
+
+        let inheritedIpm: string | null = null;
+        if (canInheritIpm && batch.ipmApplicationNo) {
+          const [taken] = await db
+            .select({ id: batchDaySheets.id })
+            .from(batchDaySheets)
+            .where(eq(batchDaySheets.ipmApplicationNo, batch.ipmApplicationNo))
+            .limit(1);
+          if (!taken) inheritedIpm = batch.ipmApplicationNo;
+        }
+
+        await db
+          .insert(batchDaySheets)
+          .values({
+            batchId: batch.id,
+            claimDate: d,
+            sheetCode: code,
+            ipmApplicationNo: inheritedIpm,
+          })
+          .onConflictDoNothing();
+        usedCodes.add(code);
+        seq += 1;
+      }
+    }
+
+    return await db
+      .select()
+      .from(batchDaySheets)
+      .where(eq(batchDaySheets.batchId, batchId))
+      .orderBy(asc(batchDaySheets.claimDate));
+  } catch (err) {
+    throw wrapDbError('syncBatchDaySheets', err);
+  }
+}
+
+export async function syncAllBatchDaySheets(): Promise<void> {
+  const allBatches = await db.select({ id: claimBatches.id }).from(claimBatches);
+  for (const b of allBatches) {
+    await syncBatchDaySheets(b.id);
+  }
+}
+
 let seedPromise: Promise<void> | null = null;
 
 export async function ensureSeeded(): Promise<void> {
   if (!seedPromise) {
-    seedPromise = runSeedOnce().catch((err) => {
-      seedPromise = null;
-      throw wrapDbError('ensureSeeded', err);
-    });
+    seedPromise = runSeedOnce()
+      .then(() => syncAllBatchDaySheets())
+      .catch((err) => {
+        seedPromise = null;
+        throw wrapDbError('ensureSeeded', err);
+      });
   }
   return seedPromise;
 }
@@ -218,7 +343,6 @@ async function runSeedOnce(): Promise<void> {
       { email: 'analytica.lead@christuniversity.in', fullName: 'Riya Sharma', role: 'CLUB_LEAD', clubId: analytica.id },
       { email: 'docmun.lead@christuniversity.in', fullName: 'Kabir Verma', role: 'CLUB_LEAD', clubId: docmun.id },
       { email: 'cuca.lead@christuniversity.in', fullName: 'Nisha Krishnan', role: 'CLUB_LEAD', clubId: cuca.id },
-      { email: 'aarav.patel@christuniversity.in', fullName: 'Aarav Patel', role: 'STUDENT', clubId: null },
     ])
     .onConflictDoNothing();
 
@@ -588,17 +712,37 @@ export async function getOrCreateFirebaseUser(
   }
 }
 
-export async function resolveSessionUser(
+export interface ResolvedAuthAccount {
+  user: SessionUser;
+  isAllowlisted: boolean;
+  isRevoked: boolean;
+}
+
+export async function resolveAuthAccount(
   email: string,
   fallbackName?: string
-): Promise<SessionUser> {
+): Promise<ResolvedAuthAccount> {
   try {
     const normalized = email.trim().toLowerCase();
     const [roleRecord] = await db
       .select()
       .from(usersRoles)
-      .where(and(eq(usersRoles.email, normalized), eq(usersRoles.isActive, true)))
+      .where(eq(usersRoles.email, normalized))
       .limit(1);
+
+    if (roleRecord && !roleRecord.isActive) {
+      return {
+        user: {
+          email: roleRecord.email,
+          fullName: roleRecord.fullName,
+          role: roleRecord.role,
+          clubId: roleRecord.clubId,
+          assignedClubIds: [],
+        },
+        isAllowlisted: true,
+        isRevoked: true,
+      };
+    }
 
     const mappedClubs = await db
       .select({ clubId: clubFacultyMap.clubId })
@@ -607,24 +751,40 @@ export async function resolveSessionUser(
 
     if (roleRecord) {
       return {
-        email: roleRecord.email,
-        fullName: roleRecord.fullName,
-        role: roleRecord.role,
-        clubId: roleRecord.clubId,
-        assignedClubIds: mappedClubs.map((m) => m.clubId),
+        user: {
+          email: roleRecord.email,
+          fullName: roleRecord.fullName,
+          role: roleRecord.role,
+          clubId: roleRecord.clubId,
+          assignedClubIds: mappedClubs.map((m) => m.clubId),
+        },
+        isAllowlisted: true,
+        isRevoked: false,
       };
     }
 
     return {
-      email: normalized,
-      fullName: fallbackName || normalized.split('@')[0],
-      role: 'STUDENT',
-      clubId: null,
-      assignedClubIds: [],
+      user: {
+        email: normalized,
+        fullName: fallbackName || normalized.split('@')[0],
+        role: 'STUDENT',
+        clubId: null,
+        assignedClubIds: [],
+      },
+      isAllowlisted: false,
+      isRevoked: false,
     };
   } catch (err) {
-    throw wrapDbError('resolveSessionUser', err);
+    throw wrapDbError('resolveAuthAccount', err);
   }
+}
+
+export async function resolveSessionUser(
+  email: string,
+  fallbackName?: string
+): Promise<SessionUser> {
+  const resolved = await resolveAuthAccount(email, fallbackName);
+  return resolved.user;
 }
 
 export async function findBatchByIdOrCode(idOrCode: string) {
@@ -780,6 +940,8 @@ export async function enrichBatchById(
       .orderBy(asc(claimEntries.claimDate), asc(claimEntries.className), asc(claimEntries.regNo));
 
     const entries = entryRows.map(mapEntryRow);
+    const syncedSheetRows = await syncBatchDaySheets(batch.id);
+    const daySheets = buildDaySheetsForEntries(syncedSheetRows, entries);
 
     const facRows = await db
       .select({
@@ -795,6 +957,7 @@ export async function enrichBatchById(
       clubName: clubRow?.name ?? 'Unknown Club',
       clubCode: clubRow?.code ?? 'DOC',
       metrics: computeBatchMetrics(entries),
+      daySheets,
       facultyApprovers: facRows,
     };
 
@@ -833,6 +996,17 @@ export async function listBatchesForUser(user: SessionUser): Promise<EnrichedBat
       entriesByBatch.set(r.batchId, list);
     }
 
+    const allDaySheets = await db
+      .select()
+      .from(batchDaySheets)
+      .orderBy(asc(batchDaySheets.claimDate));
+    const sheetsByBatch = new Map<string, (typeof batchDaySheets.$inferSelect)[]>();
+    for (const s of allDaySheets) {
+      const list = sheetsByBatch.get(s.batchId) ?? [];
+      list.push(s);
+      sheetsByBatch.set(s.batchId, list);
+    }
+
     const result: EnrichedBatch[] = [];
     for (const r of allRows) {
       const b = mapBatchRow(r);
@@ -849,11 +1023,17 @@ export async function listBatchesForUser(user: SessionUser): Promise<EnrichedBat
 
       if (!visible) continue;
       const club = clubMap.get(b.clubId);
+      const distinctDates = new Set(bEntries.map((e) => e.claimDate));
+      let bSheetRows = sheetsByBatch.get(b.id) ?? [];
+      if (distinctDates.size > bSheetRows.length) {
+        bSheetRows = await syncBatchDaySheets(b.id);
+      }
       result.push({
         ...b,
         clubName: club?.name ?? 'Unknown Club',
         clubCode: club?.code ?? 'DOC',
         metrics: computeBatchMetrics(bEntries),
+        daySheets: buildDaySheetsForEntries(bSheetRows, bEntries),
       });
     }
     return result;

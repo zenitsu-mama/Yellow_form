@@ -97,6 +97,7 @@ export interface ClaimEntry {
   regNo: string;
   studentName: string;
   studentEmail: string | null;
+  submittedByEmail: string | null;
   className: string;
   roleInEvent: string;
   claimDate: string; // YYYY-MM-DD
@@ -161,10 +162,29 @@ export interface BatchMetrics {
   activeRows: number;
 }
 
+export interface BatchDaySheet {
+  id: string;
+  batchId: string;
+  claimDate: string; // YYYY-MM-DD
+  sheetCode: string;
+  ipmApplicationNo: string | null;
+  kpEnteredBy: string | null;
+  kpEnteredAt: string | null;
+  studentCount: number;
+  activeRows: number;
+  totalRows: number;
+  flaggedCount: number;
+  removedCount: number;
+  addedCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface EnrichedBatch extends ClaimBatch {
   clubName: string;
   clubCode: string;
   metrics: BatchMetrics;
+  daySheets?: BatchDaySheet[];
   entries?: ClaimEntry[];
   auditLogs?: AuditLog[];
   overlaps?: OverlapWarning[];
@@ -182,8 +202,8 @@ export interface PublicVerifyResponse {
   eventEndDate: string;
   ipmApplicationNo: string | null;
   status: BatchStatus;
-  preApprovalHash: string | null;
-  finalApprovalHash: string | null;
+  isSealed: boolean;
+  isFinalSealed: boolean;
   l1PreApprovedBy: string | null;
   l1PreApprovedName: string | null;
   l1PreApprovedAt: string | null;
@@ -196,6 +216,13 @@ export interface PublicVerifyResponse {
   kpEnteredBy: string | null;
   kpEnteredName: string | null;
   kpEnteredAt: string | null;
+  daySheets?: {
+    claimDate: string;
+    sheetCode: string;
+    ipmApplicationNo: string | null;
+    kpEnteredAt: string | null;
+    activeRows: number;
+  }[];
   entries: {
     regNo: string;
     studentName: string;

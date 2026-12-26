@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { apiRequest } from './lib/api';
-import { auth, logOut } from './lib/firebase';
+import { ApiError, apiRequest } from './lib/api';
+import {
+  DEFAULT_DEV_USER_EMAIL,
+  DEV_USER_EMAIL_HEADER,
+  clearDevUserEmail,
+  getDevUserEmail,
+  isDevAuthBypassEnabled,
+  setDevUserEmail,
+} from './lib/dev-auth';
+import { AUTH_TIMEOUT_MS, auth, logOut, withTimeout } from './lib/firebase';
 import type { EnrichedBatch, SessionUser } from './lib/types';
 import { Shell } from './components/Shell';
+import { DevModeBanner } from './components/DevModeBanner';
 import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
 import { NewBatchView } from './components/NewBatchView';
@@ -14,12 +23,25 @@ import { OfficeView } from './components/OfficeView';
 import { SettingsView } from './components/SettingsView';
 import { VerifyView } from './components/VerifyView';
 
+const DEV_BYPASS = isDevAuthBypassEnabled();
+
 export default function App() {
-  const [path, setPath] = useState<string>(() => window.location.pathname || '/');
+  const [path, setPath] = useState<string>(() => {
+    const initial = window.location.pathname || '/';
+    if (DEV_BYPASS && initial === '/') {
+      window.history.replaceState({}, '', '/dashboard');
+      return '/dashboard';
+    }
+    return initial;
+  });
   const [user, setUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [batches, setBatches] = useState<EnrichedBatch[]>([]);
+  const [devEmail, setDevEmailState] = useState<string>(() => getDevUserEmail());
+  const [devSwitching, setDevSwitching] = useState(false);
+  const [devRoleVersion, setDevRoleVersion] = useState(0);
+  const interactiveAuthRef = useRef(false);
 
   const navigate = useCallback((nextPath: string) => {
     if (nextPath !== window.location.pathname) {
@@ -35,27 +57,123 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) {
-        setUser(null);
-        setAuthReady(true);
-        return;
-      }
+  const loadDevSession = useCallback(
+    async (targetEmail: string, options?: { bumpVersion?: boolean }) => {
+      const normalized = setDevUserEmail(targetEmail);
+      setDevEmailState(normalized);
+      setDevSwitching(true);
       try {
-        const res = await apiRequest<{ user: SessionUser }>('/api/auth/me');
+        const res = await apiRequest<{ user: SessionUser }>('/api/auth/me', {
+          headers: { [DEV_USER_EMAIL_HEADER]: normalized },
+          timeoutMs: AUTH_TIMEOUT_MS,
+        });
         setUser(res.user);
         setAuthError(null);
+        const batchRes = await apiRequest<{ batches: EnrichedBatch[] }>('/api/batches', {
+          headers: { [DEV_USER_EMAIL_HEADER]: normalized },
+          timeoutMs: AUTH_TIMEOUT_MS,
+        });
+        setBatches(batchRes.batches);
+        if (options?.bumpVersion) {
+          setDevRoleVersion((v) => v + 1);
+        }
       } catch (err) {
-        setUser(null);
-        setAuthError(err instanceof Error ? err.message : 'Unable to verify university session.');
-        await logOut().catch(() => {});
+        if (
+          err instanceof ApiError &&
+          (err.code === 'PORTAL_ROLE_REQUIRED' || err.code === 'DOMAIN_RESTRICTED') &&
+          normalized !== DEFAULT_DEV_USER_EMAIL
+        ) {
+          console.warn('[AUTH][DEV_BYPASS] Clearing stale non-portal role from sessionStorage:', normalized);
+          clearDevUserEmail();
+          void loadDevSession(DEFAULT_DEV_USER_EMAIL, { bumpVersion: true });
+          return;
+        }
+        const message =
+          err instanceof ApiError
+            ? `${err.message} (HTTP ${err.status})`
+            : err instanceof Error
+            ? err.message
+            : 'Unable to load dev role session from PostgreSQL.';
+        console.error('[AUTH][DEV_BYPASS] Failed to resolve dev session:', message);
+        setAuthError(message);
       } finally {
+        setDevSwitching(false);
         setAuthReady(true);
       }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (DEV_BYPASS) {
+      // Skip Firebase Auth completely while DEV_AUTH_BYPASS is enabled
+      void loadDevSession(getDevUserEmail());
+      return;
+    }
+
+    let active = true;
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (interactiveAuthRef.current) {
+        console.info('[AUTH] Skipping background onAuthStateChanged during interactive sign-in');
+        return;
+      }
+      if (!fbUser) {
+        if (active) {
+          setUser(null);
+          setAuthReady(true);
+        }
+        return;
+      }
+      console.info('[AUTH] 2. Existing Firebase session detected', {
+        uid: fbUser.uid,
+        email: fbUser.email,
+      });
+      try {
+        const idToken = await withTimeout(
+          fbUser.getIdToken(),
+          AUTH_TIMEOUT_MS,
+          'auth/timeout',
+          `Timed out after ${Math.round(AUTH_TIMEOUT_MS / 1000)}s retrieving your existing Google ID token.`
+        );
+        console.info('[AUTH] 3. ID token obtained (session restore)', {
+          tokenLength: idToken.length,
+        });
+        const res = await apiRequest<{ user: SessionUser }>('/api/auth/me', {
+          bearerToken: idToken,
+          timeoutMs: AUTH_TIMEOUT_MS,
+        });
+        console.info('[AUTH] 4. Backend response status (session restore)', {
+          status: 200,
+          email: res.user.email,
+          role: res.user.role,
+        });
+        if (active && !interactiveAuthRef.current) {
+          setUser(res.user);
+          setAuthError(null);
+        }
+      } catch (err) {
+        if (!active || interactiveAuthRef.current) return;
+        const message =
+          err instanceof ApiError
+            ? `${err.message} (${[err.status ? `HTTP ${err.status}` : null, err.code ?? null].filter(Boolean).join(' · ')})`
+            : err instanceof Error
+            ? err.message
+            : 'Unable to verify university session.';
+        console.error('[AUTH] 5. Error/Timeout (session restore)', { message });
+        setUser(null);
+        setAuthError(message);
+        await logOut().catch(() => {});
+      } finally {
+        if (active) {
+          setAuthReady(true);
+        }
+      }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [loadDevSession]);
 
   const refreshBatches = useCallback(async () => {
     if (!user) return;
@@ -76,6 +194,7 @@ export default function App() {
   }, [user, refreshBatches]);
 
   const handleLoginSuccess = (signedInUser: SessionUser) => {
+    interactiveAuthRef.current = false;
     setAuthError(null);
     setUser(signedInUser);
     if (!path.startsWith('/join/')) {
@@ -90,6 +209,12 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    if (DEV_BYPASS) {
+      clearDevUserEmail();
+      await loadDevSession(DEFAULT_DEV_USER_EMAIL, { bumpVersion: true });
+      navigate('/dashboard');
+      return;
+    }
     await logOut().catch(() => {});
     setUser(null);
     setBatches([]);
@@ -131,23 +256,67 @@ export default function App() {
     );
   }
 
+  const devBannerNode = DEV_BYPASS ? (
+    <DevModeBanner
+      activeEmail={devEmail}
+      switching={devSwitching}
+      onSwitchEmail={(email) => void loadDevSession(email, { bumpVersion: true })}
+    />
+  ) : undefined;
+
   // Mobile-first volunteer invite link: /join/:inviteToken
   const joinMatch = /^\/join\/([^/]+)$/.exec(path);
   if (joinMatch) {
     return (
-      <JoinFormView
-        token={decodeURIComponent(joinMatch[1])}
-        user={user}
-        onLoginSuccess={handleLoginSuccess}
-        onBack={() => navigate(user ? '/dashboard' : '/')}
-      />
+      <div className="min-h-screen flex flex-col bg-[#F7F8FA]">
+        {devBannerNode}
+        <JoinFormView
+          key={`join-${devRoleVersion}`}
+          token={decodeURIComponent(joinMatch[1])}
+          user={user}
+          onSignInStart={() => {
+            interactiveAuthRef.current = true;
+          }}
+          onSignInEnd={() => {
+            interactiveAuthRef.current = false;
+          }}
+          onLoginSuccess={handleLoginSuccess}
+          onBack={() => navigate(user ? '/dashboard' : '/')}
+        />
+      </div>
     );
   }
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] text-sm text-slate-500">
-        Loading DoC Claims Portal...
+      <div className="min-h-screen flex flex-col bg-[#F7F8FA]">
+        {devBannerNode}
+        <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
+          {DEV_BYPASS ? 'Loading DoC Claims Portal...' : 'Loading DoC Claims Portal...'}
+        </div>
+      </div>
+    );
+  }
+
+  if (!user && DEV_BYPASS) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F7F8FA]">
+        {devBannerNode}
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-red-200 rounded-lg p-6 space-y-3">
+            <h2 className="text-base font-bold text-[#0B2545]">Unable to load dev role</h2>
+            <p className="text-xs text-red-800 leading-relaxed">
+              {authError || 'Could not resolve the active test account from PostgreSQL users_roles.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadDevSession(DEFAULT_DEV_USER_EMAIL, { bumpVersion: true })}
+              className="px-3.5 py-2 rounded-md bg-[#0B2545] text-white text-xs font-semibold"
+            >
+              Retry with Office Admin
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -156,6 +325,12 @@ export default function App() {
     return (
       <LoginView
         externalError={authError}
+        onSignInStart={() => {
+          interactiveAuthRef.current = true;
+        }}
+        onSignInEnd={() => {
+          interactiveAuthRef.current = false;
+        }}
         onSuccess={handleLoginSuccess}
         onOpenVerify={(code) => navigate(`/verify/${code}`)}
       />
@@ -165,6 +340,7 @@ export default function App() {
   let breadcrumb: string[] = ['Dashboard'];
   let content = (
     <DashboardView
+      key={`dash-${devRoleVersion}`}
       user={user}
       batches={batches}
       onNavigate={navigate}
@@ -177,20 +353,36 @@ export default function App() {
 
   if (path === '/batches/new') {
     breadcrumb = ['Batches', 'New Event Batch'];
-    content = (
-      <NewBatchView
-        user={user}
-        onCancel={() => navigate('/dashboard')}
-        onCreated={(created) => {
-          void refreshBatches();
-          navigate(`/batches/${created.id}`);
-        }}
-      />
-    );
+    content =
+      user.role === 'CLUB_LEAD' ? (
+        <NewBatchView
+          key={`new-${devRoleVersion}`}
+          user={user}
+          onCancel={() => navigate('/dashboard')}
+          onCreated={(created) => {
+            void refreshBatches();
+            navigate(`/batches/${created.id}`);
+          }}
+        />
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center max-w-lg mx-auto">
+          <h2 className="text-base font-bold text-[#0B2545]">Club Lead Access Required</h2>
+          <p className="text-sm text-slate-600 mt-2">
+            Only Club Leads can create new event claim batches.
+          </p>
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="mt-4 px-4 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] text-white text-xs font-semibold"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      );
   } else if (batchMatch) {
     breadcrumb = ['Dashboard', 'Batch Workspace'];
     content = (
       <BatchWorkspaceView
+        key={`batch-${decodeURIComponent(batchMatch[1])}-${devRoleVersion}`}
         batchId={decodeURIComponent(batchMatch[1])}
         user={user}
         onNavigate={navigate}
@@ -199,11 +391,19 @@ export default function App() {
     );
   } else if (path === '/approvals') {
     breadcrumb = ['Approvals'];
-    content = <ApprovalsQueueView user={user} batches={batches} onNavigate={navigate} />;
+    content = (
+      <ApprovalsQueueView
+        key={`approvals-${devRoleVersion}`}
+        user={user}
+        batches={batches}
+        onNavigate={navigate}
+      />
+    );
   } else if (approvalMatch) {
     breadcrumb = ['Approvals', 'Decision Review'];
     content = (
       <ApprovalDecisionView
+        key={`approval-${decodeURIComponent(approvalMatch[1])}-${devRoleVersion}`}
         batchId={decodeURIComponent(approvalMatch[1])}
         user={user}
         onNavigate={navigate}
@@ -221,6 +421,7 @@ export default function App() {
     } else {
       content = (
         <OfficeView
+          key={`office-${devRoleVersion}`}
           user={user}
           batches={batches}
           onNavigate={navigate}
@@ -237,7 +438,7 @@ export default function App() {
         </div>
       );
     } else {
-      content = <SettingsView />;
+      content = <SettingsView key={`settings-${devRoleVersion}`} />;
     }
   }
 
@@ -250,6 +451,8 @@ export default function App() {
       onLogout={() => void handleLogout()}
       pendingApprovalsCount={pendingApprovalsCount}
       readyOfficeCount={readyOfficeCount}
+      devBanner={devBannerNode}
+      devBypassMode={DEV_BYPASS}
     >
       {content}
     </Shell>

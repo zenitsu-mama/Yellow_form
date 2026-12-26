@@ -5,10 +5,52 @@ import type { ClaimBatch, ClaimEntry, Club, UserRoleRecord } from '../src/lib/ty
 import { ACTIVITY_CATEGORY_LABELS, formatDateDDMMYYYY, toTitleCase } from '../src/lib/validation.ts';
 import { formatIST } from '../src/lib/utils.ts';
 
+export class MultipleDatesError extends Error {
+  public readonly code = 'MULTIPLE_DATES_NOT_ALLOWED';
+  public readonly status = 400;
+  public readonly dates: string[];
+
+  constructor(message: string, dates: string[]) {
+    super(message);
+    this.name = 'MultipleDatesError';
+    this.dates = dates;
+  }
+}
+
+export interface ExportDaySheetMeta {
+  id?: string;
+  claimDate: string;
+  sheetCode: string;
+  ipmApplicationNo: string | null;
+}
+
+export type PdfExportType =
+  | 'claim_sheet'
+  | 'pre_approval'
+  | 'gate_pass'
+  | 'office_cover'
+  | 'student_copy';
+
 function lookupName(users: UserRoleRecord[], email: string | null): string {
   if (!email) return '—';
   const match = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
   return match ? `${match.fullName} (${match.email})` : email;
+}
+
+function assertSingleDateEntries(rows: ClaimEntry[], expectedDate?: string): void {
+  const uniqueDates = Array.from(new Set(rows.map((e) => e.claimDate))).sort();
+  if (uniqueDates.length > 1) {
+    throw new MultipleDatesError(
+      `One claim sheet can contain only a single date. Found ${uniqueDates.length} dates (${uniqueDates.join(', ')}). Export each date sheet individually.`,
+      uniqueDates
+    );
+  }
+  if (expectedDate && uniqueDates.length === 1 && uniqueDates[0] !== expectedDate) {
+    throw new MultipleDatesError(
+      `Claim sheet date mismatch: expected ${expectedDate} but found ${uniqueDates[0]}.`,
+      uniqueDates
+    );
+  }
 }
 
 export async function buildExcelWorkbookBuffer(params: {
@@ -17,8 +59,32 @@ export async function buildExcelWorkbookBuffer(params: {
   entries: ClaimEntry[];
   users: UserRoleRecord[];
   verifyUrl: string;
+  daySheet?: ExportDaySheetMeta;
+  claimDate?: string;
 }): Promise<Buffer> {
-  const { batch, entries, verifyUrl } = params;
+  const { batch, entries, verifyUrl, daySheet, claimDate } = params;
+  const targetDate = daySheet?.claimDate ?? claimDate;
+
+  // Filter active verified rows sorted by class_name ASC, reg_no ASC
+  const activeAll = entries.filter(
+    (e) => e.entryStatus !== 'REMOVED_BY_APPROVER' && e.entryStatus !== 'REMOVED_POST_EVENT'
+  );
+  const exportRows = (
+    targetDate ? activeAll.filter((e) => e.claimDate === targetDate) : activeAll
+  ).sort((a, b) => {
+    if (a.claimDate !== b.claimDate) return a.claimDate.localeCompare(b.claimDate);
+    if (a.className !== b.className) return a.className.localeCompare(b.className);
+    return a.regNo.localeCompare(b.regNo);
+  });
+
+  // Hard server-side invariant: a single Excel workbook can NEVER contain two dates
+  assertSingleDateEntries(exportRows, targetDate);
+
+  const resolvedDate = targetDate ?? exportRows[0]?.claimDate ?? batch.eventStartDate;
+  const sheetCode = daySheet?.sheetCode ?? `${batch.batchCode}-D1`;
+  const ipmLabel = daySheet
+    ? daySheet.ipmApplicationNo ?? 'PENDING'
+    : batch.ipmApplicationNo ?? 'PENDING';
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'DoC Yellow Form & Co-Curricular Claims Portal';
@@ -52,12 +118,11 @@ export async function buildExcelWorkbookBuffer(params: {
     right: { style: 'thin', color: { argb: 'FF000000' } },
   };
 
-  // Row 1: Merged A1:M1 Yellow banner
-  const ipmLabel = batch.ipmApplicationNo ? batch.ipmApplicationNo : 'PENDING';
+  // Row 1: Merged A1:M1 Yellow banner — explicit single date, sheet code, and IPM App No.
   sheet.mergeCells('A1:M1');
   const titleCell = sheet.getCell('A1');
-  titleCell.value = `${batch.eventName.toUpperCase()} — APPLICATION NO. ${ipmLabel} (BATCH: ${batch.batchCode})`;
-  titleCell.font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FF000000' } };
+  titleCell.value = `${batch.eventName.toUpperCase()} — ${formatDateDDMMYYYY(resolvedDate)} | SHEET: ${sheetCode} | APPLICATION NO. ${ipmLabel}`;
+  titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF000000' } };
   titleCell.fill = {
     type: 'pattern',
     pattern: 'solid',
@@ -94,18 +159,8 @@ export async function buildExcelWorkbookBuffer(params: {
     };
   }
 
-  // Filter active verified rows sorted by claim_date ASC, class_name ASC, reg_no ASC
-  const exportRows = entries
-    .filter(
-      (e) => e.entryStatus !== 'REMOVED_BY_APPROVER' && e.entryStatus !== 'REMOVED_POST_EVENT'
-    )
-    .sort((a, b) => {
-      if (a.claimDate !== b.claimDate) return a.claimDate.localeCompare(b.claimDate);
-      if (a.className !== b.className) return a.className.localeCompare(b.className);
-      return a.regNo.localeCompare(b.regNo);
-    });
-
   let rowIdx = 3;
+  const formattedSheetDate = formatDateDDMMYYYY(resolvedDate);
   exportRows.forEach((entry, idx) => {
     const row = sheet.getRow(rowIdx);
     row.height = 22;
@@ -120,7 +175,7 @@ export async function buildExcelWorkbookBuffer(params: {
     row.getCell(4).value = entry.className.trim().toUpperCase();
 
     const dateCell = row.getCell(5);
-    dateCell.value = formatDateDDMMYYYY(entry.claimDate);
+    dateCell.value = formattedSheetDate;
     dateCell.numFmt = '@';
 
     // F..K up to 6 periods left-to-right
@@ -163,7 +218,7 @@ export async function buildExcelWorkbookBuffer(params: {
   sheet.mergeCells(`A${noteRowIdx}:M${noteRowIdx}`);
   const noteCell = sheet.getCell(`A${noteRowIdx}`);
   noteCell.value =
-    'Note: a) Other formats will not be accepted at the submissions offices   b) The claim entry status must be verified before publishing the mid-sem and end-sem hall tickets.';
+    'Note: a) Other formats will not be accepted at the submissions offices   b) The claim entry status must be verified before publishing the mid-sem and end-sem hall tickets.   c) Strictly one date per claim sheet.';
   noteCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF1F2937' } };
   noteCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
   sheet.getRow(noteRowIdx).height = 24;
@@ -172,7 +227,7 @@ export async function buildExcelWorkbookBuffer(params: {
   const verifyRowIdx = noteRowIdx + 1;
   sheet.mergeCells(`A${verifyRowIdx}:M${verifyRowIdx}`);
   const verifyCell = sheet.getCell(`A${verifyRowIdx}`);
-  verifyCell.value = `Digitally Approved via DoC Claims Portal | L1: ${batch.l1PreApprovedBy ?? '—'} (${formatIST(batch.l1PreApprovedAt)}) | L2: ${batch.l2PreApprovedBy ?? '—'} (${formatIST(batch.l2PreApprovedAt)}) | Post: ${batch.postVerifiedBy ?? '—'} (${formatIST(batch.postVerifiedAt)}) | Verify: ${verifyUrl}`;
+  verifyCell.value = `Digitally Approved via DoC Claims Portal | Sheet: ${sheetCode} (${formattedSheetDate}) | L1: ${batch.l1PreApprovedBy ?? '—'} (${formatIST(batch.l1PreApprovedAt)}) | L2: ${batch.l2PreApprovedBy ?? '—'} (${formatIST(batch.l2PreApprovedAt)}) | Post: ${batch.postVerifiedBy ?? '—'} (${formatIST(batch.postVerifiedAt)}) | Verify: ${verifyUrl}`;
   verifyCell.font = { name: 'Calibri', size: 9, color: { argb: 'FF0B2545' } };
   verifyCell.fill = {
     type: 'pattern',
@@ -187,15 +242,43 @@ export async function buildExcelWorkbookBuffer(params: {
 }
 
 export async function buildPdfBuffer(params: {
-  type: 'gate_pass' | 'office_cover' | 'student_copy';
+  type: PdfExportType;
   batch: ClaimBatch;
   club: Club | undefined;
   entries: ClaimEntry[];
   users: UserRoleRecord[];
   verifyUrl: string;
+  daySheet?: ExportDaySheetMeta;
+  claimDate?: string;
   studentRegNo?: string;
 }): Promise<Buffer> {
-  const { type, batch, club, entries, users, verifyUrl, studentRegNo } = params;
+  const { type: rawType, batch, club, entries, users, verifyUrl, daySheet, claimDate, studentRegNo } = params;
+  // Alias legacy office_cover to claim_sheet
+  const type = rawType === 'office_cover' ? 'claim_sheet' : rawType;
+  const targetDate = daySheet?.claimDate ?? claimDate;
+
+  const activeAll = entries.filter(
+    (e) =>
+      e.entryStatus !== 'REMOVED_BY_APPROVER' &&
+      e.entryStatus !== 'REMOVED_POST_EVENT' &&
+      (!studentRegNo || e.regNo === studentRegNo)
+  );
+  const activeEntries = (
+    targetDate ? activeAll.filter((e) => e.claimDate === targetDate) : activeAll
+  ).sort((a, b) => {
+    if (a.claimDate !== b.claimDate) return a.claimDate.localeCompare(b.claimDate);
+    if (a.className !== b.className) return a.className.localeCompare(b.className);
+    return a.regNo.localeCompare(b.regNo);
+  });
+
+  // Hard server-side invariant: a single PDF claim sheet / gate pass / pre-approval can NEVER mix two dates
+  assertSingleDateEntries(activeEntries, targetDate);
+
+  const resolvedDate = targetDate ?? activeEntries[0]?.claimDate ?? batch.eventStartDate;
+  const sheetCode = daySheet?.sheetCode ?? `${batch.batchCode}-D1`;
+  const ipmLabel = daySheet
+    ? daySheet.ipmApplicationNo ?? 'Pending Physical Pickup'
+    : batch.ipmApplicationNo ?? 'Pending Physical Pickup';
 
   const qrPng = await QRCode.toBuffer(verifyUrl, {
     type: 'png',
@@ -204,17 +287,7 @@ export async function buildPdfBuffer(params: {
     color: { dark: '#0B2545', light: '#FFFFFF' },
   });
 
-  const activeEntries = entries
-    .filter(
-      (e) =>
-        e.entryStatus !== 'REMOVED_BY_APPROVER' &&
-        e.entryStatus !== 'REMOVED_POST_EVENT' &&
-        (!studentRegNo || e.regNo === studentRegNo)
-    )
-    .sort((a, b) => {
-      if (a.claimDate !== b.claimDate) return a.claimDate.localeCompare(b.claimDate);
-      return a.regNo.localeCompare(b.regNo);
-    });
+  const showAttendance = type === 'claim_sheet' || type === 'pre_approval';
 
   return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 42 });
@@ -237,55 +310,55 @@ export async function buildPdfBuffer(params: {
 
     const docHeading =
       type === 'gate_pass'
-        ? 'DIGITAL PRE-APPROVAL GATE PASS'
+        ? 'DAILY PRE-APPROVAL GATE PASS'
+        : type === 'pre_approval'
+        ? 'DAILY PRE-APPROVAL CLAIM SHEET'
         : type === 'student_copy'
         ? 'DIGITAL STUDENT COPY RECEIPT'
-        : 'DOC OFFICE AUDIT COVER SHEET';
+        : 'DAILY CLAIM SHEET (DOC OFFICE)';
 
-    doc.fillColor('#FEF9C3').font('Helvetica-Bold').fontSize(10).text(docHeading, 320, 62, {
-      width: 220,
+    doc.fillColor('#FEF9C3').font('Helvetica-Bold').fontSize(9.5).text(docHeading, 310, 62, {
+      width: 230,
       align: 'right',
     });
 
     // Metadata + Live QR Section
     doc.y = 122;
-    doc.rect(42, 120, 390, 118).strokeColor(border).lineWidth(0.75).stroke();
-    doc.rect(444, 120, 109, 118).strokeColor(border).lineWidth(0.75).stroke();
+    doc.rect(42, 120, 390, 124).strokeColor(border).lineWidth(0.75).stroke();
+    doc.rect(444, 120, 109, 124).strokeColor(border).lineWidth(0.75).stroke();
 
-    doc.image(qrPng, 456, 128, { width: 85, height: 85 });
+    doc.image(qrPng, 456, 130, { width: 85, height: 85 });
     doc
       .fillColor(navy)
       .font('Helvetica-Bold')
       .fontSize(7)
-      .text('SCAN TO VERIFY LIVE', 446, 218, { width: 105, align: 'center' });
+      .text('SCAN TO VERIFY LIVE', 446, 222, { width: 105, align: 'center' });
 
     const leftX = 54;
-    doc.fillColor(navy).font('Helvetica-Bold').fontSize(13).text(batch.eventName, leftX, 132, { width: 365 });
+    doc.fillColor(navy).font('Helvetica-Bold').fontSize(13).text(batch.eventName, leftX, 131, { width: 365 });
     doc
       .fillColor(slate)
       .font('Helvetica')
-      .fontSize(9)
-      .text(`${club?.name ?? 'DoC Club'} · ${ACTIVITY_CATEGORY_LABELS[batch.activityType] ?? batch.activityType}`, leftX, 151);
+      .fontSize(8.8)
+      .text(`${club?.name ?? 'DoC Club'} · ${ACTIVITY_CATEGORY_LABELS[batch.activityType] ?? batch.activityType}`, leftX, 149);
 
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0F172A');
-    doc.text(`Batch Code: ${batch.batchCode}`, leftX, 172);
-    doc.text(`IPM Application No.: ${batch.ipmApplicationNo ?? 'Pending Physical Pickup'}`, leftX + 185, 172);
-    doc.text(
-      `Event Dates: ${formatDateDDMMYYYY(batch.eventStartDate)} to ${formatDateDDMMYYYY(batch.eventEndDate)}`,
-      leftX,
-      188
-    );
-    doc.text(`Status: ${batch.status.replace(/_/g, ' ')}`, leftX + 185, 188);
-    doc.font('Helvetica').fontSize(8.5).fillColor(slate).text(`Purpose: ${batch.purpose}`, leftX, 206, { width: 365 });
+    doc.font('Helvetica-Bold').fontSize(8.4).fillColor('#0F172A');
+    doc.text(`Claim Sheet Date: ${formatDateDDMMYYYY(resolvedDate)}`, leftX, 168);
+    doc.text(`Sheet Code: ${sheetCode}`, leftX + 185, 168);
+    doc.text(`Parent Batch: ${batch.batchCode}`, leftX, 183);
+    doc.text(`IPM Application No.: ${ipmLabel}`, leftX + 185, 183);
+    doc.text(`Status: ${batch.status.replace(/_/g, ' ')}`, leftX, 198);
+    doc.text(`Active Rows: ${activeEntries.length}`, leftX + 185, 198);
+    doc.font('Helvetica').fontSize(8).fillColor(slate).text(`Purpose: ${batch.purpose}`, leftX, 214, { width: 365 });
 
     // Digital Verification Chain Box (No Signature Images!)
-    const chainTop = 252;
+    const chainTop = 256;
     doc.rect(42, chainTop, 511, 78).fill('#F8FAFC').strokeColor(border).lineWidth(0.75).stroke();
     doc
       .fillColor(navy)
       .font('Helvetica-Bold')
-      .fontSize(9)
-      .text('IDENTITY-BOUND DIGITAL VERIFICATION (NO HANDWRITTEN / IMAGE SIGNATURES)', 54, chainTop + 10);
+      .fontSize(8.8)
+      .text('IDENTITY-BOUND DIGITAL VERIFICATION (SINGLE DATE CLAIM SHEET)', 54, chainTop + 10);
 
     doc.font('Helvetica').fontSize(8.2).fillColor('#0F172A');
     doc.text(`L1 Faculty Coordinator:  ${lookupName(users, batch.l1PreApprovedBy)}  ·  ${formatIST(batch.l1PreApprovedAt)}`, 54, chainTop + 26);
@@ -299,60 +372,79 @@ export async function buildPdfBuffer(params: {
       .fillColor(slate)
       .font('Courier')
       .fontSize(7.5)
-      .text(`SHA-256 Roster Seal: ${hashVal}`, 42, 340, { width: 511 });
-    doc.font('Helvetica').fontSize(7.5).text(`Verification URL: ${verifyUrl}`, 42, 352, { width: 511 });
+      .text(`SHA-256 Roster Seal: ${hashVal}`, 42, 344, { width: 511 });
+    doc.font('Helvetica').fontSize(7.5).text(`Verification URL: ${verifyUrl}`, 42, 356, { width: 511 });
 
-    // Table Header
-    let y = 376;
-    const showAttendance = type === 'office_cover';
+    // Table Header (Two DISTINCT attendance columns when showAttendance is true)
+    let y = 378;
+    const rowHeight = 24;
 
     const drawHeader = (curY: number) => {
-      doc.rect(42, curY, 511, 20).fill(navy);
-      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8);
-      doc.text('Reg No', 48, curY + 6, { width: 55 });
-      doc.text('Student Name', 105, curY + 6, { width: 120 });
-      doc.text('Class', 228, curY + 6, { width: 65 });
-      doc.text('Date', 295, curY + 6, { width: 62 });
-      doc.text('Approved Periods', 360, curY + 6, { width: showAttendance ? 120 : 185 });
+      doc.rect(42, curY, 511, 28).fill(navy);
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(7.4);
       if (showAttendance) {
-        doc.text('Att % (Cur/Claim)', 482, curY + 6, { width: 66, align: 'right' });
+        doc.text('Reg No', 48, curY + 9, { width: 48 });
+        doc.text('Student Name', 98, curY + 9, { width: 102 });
+        doc.text('Class', 202, curY + 9, { width: 54 });
+        doc.text('Date', 258, curY + 9, { width: 52 });
+        doc.text('Approved Periods', 312, curY + 9, { width: 104 });
+        doc.text('Without\nClaims (%)', 418, curY + 5, { width: 64, align: 'right' });
+        doc.text('With\nClaims (%)', 484, curY + 5, { width: 62, align: 'right' });
+      } else {
+        doc.text('Reg No', 48, curY + 9, { width: 55 });
+        doc.text('Student Name', 105, curY + 9, { width: 120 });
+        doc.text('Class', 228, curY + 9, { width: 65 });
+        doc.text('Date', 295, curY + 9, { width: 62 });
+        doc.text('Approved Periods', 360, curY + 9, { width: 185 });
       }
-      return curY + 20;
+      return curY + 28;
     };
 
     y = drawHeader(y);
 
     for (const entry of activeEntries) {
-      if (y > 760) {
+      if (y > 748) {
         doc.addPage();
         y = drawHeader(48);
       }
-      doc.rect(42, y, 511, 20).strokeColor('#E2E8F0').lineWidth(0.5).stroke();
-      doc.fillColor('#0F172A').font('Courier').fontSize(7.8).text(entry.regNo, 48, y + 6, { width: 55 });
-      doc.font('Helvetica').fontSize(7.8).text(toTitleCase(entry.studentName), 105, y + 6, { width: 120 });
-      doc.text(entry.className, 228, y + 6, { width: 65 });
-      doc.font('Courier').text(formatDateDDMMYYYY(entry.claimDate), 295, y + 6, { width: 62 });
-      doc.font('Helvetica').fontSize(7.2).text(entry.periods.join(', '), 360, y + 6, {
-        width: showAttendance ? 120 : 185,
-      });
+      doc.rect(42, y, 511, rowHeight).strokeColor('#E2E8F0').lineWidth(0.5).stroke();
       if (showAttendance) {
+        doc.fillColor('#0F172A').font('Courier').fontSize(7.3).text(entry.regNo, 48, y + 8, { width: 48 });
+        doc.font('Helvetica').fontSize(7.3).text(toTitleCase(entry.studentName), 98, y + 8, { width: 102 });
+        doc.text(entry.className, 202, y + 8, { width: 54 });
+        doc.font('Courier').text(formatDateDDMMYYYY(entry.claimDate), 258, y + 8, { width: 52 });
+        doc.font('Helvetica').fontSize(6.6).text(entry.periods.join(', '), 312, y + 6, { width: 104 });
+
+        const below75 = entry.attendanceWithoutClaims < 75;
         doc
-          .fillColor(entry.attendanceWithoutClaims < 75 ? '#991B1B' : '#0F172A')
+          .fillColor(below75 ? '#991B1B' : '#0F172A')
+          .font(below75 ? 'Courier-Bold' : 'Courier')
+          .fontSize(7.5)
+          .text(`${entry.attendanceWithoutClaims.toFixed(1)}%${below75 ? ' (<75)' : ''}`, 418, y + 8, {
+            width: 64,
+            align: 'right',
+          });
+        doc
+          .fillColor('#0F172A')
           .font('Courier')
           .fontSize(7.5)
-          .text(
-            `${entry.attendanceWithoutClaims.toFixed(1)}% / ${entry.attendanceWithClaims.toFixed(1)}%`,
-            482,
-            y + 6,
-            { width: 66, align: 'right' }
-          );
+          .text(`${entry.attendanceWithClaims.toFixed(1)}%`, 484, y + 8, {
+            width: 62,
+            align: 'right',
+          });
+      } else {
+        doc.fillColor('#0F172A').font('Courier').fontSize(7.8).text(entry.regNo, 48, y + 8, { width: 55 });
+        doc.font('Helvetica').fontSize(7.8).text(toTitleCase(entry.studentName), 105, y + 8, { width: 120 });
+        doc.text(entry.className, 228, y + 8, { width: 65 });
+        doc.font('Courier').text(formatDateDDMMYYYY(entry.claimDate), 295, y + 8, { width: 62 });
+        doc.font('Helvetica').fontSize(7.2).text(entry.periods.join(', '), 360, y + 6, { width: 185 });
       }
-      y += 20;
+      y += rowHeight;
     }
 
     if (activeEntries.length === 0) {
       doc.rect(42, y, 511, 26).strokeColor('#E2E8F0').stroke();
-      doc.fillColor(slate).font('Helvetica').fontSize(8.5).text('No active approved rows in this document.', 54, y + 9);
+      doc.fillColor(slate).font('Helvetica').fontSize(8.5).text('No active approved rows on this date sheet.', 54, y + 9);
     }
 
     // Footer disclaimer
@@ -360,11 +452,11 @@ export async function buildPdfBuffer(params: {
     doc
       .fillColor(slate)
       .font('Helvetica-Oblique')
-      .fontSize(7.5)
+      .fontSize(7.3)
       .text(
-        type === 'gate_pass'
-          ? 'Notice to Class Teachers: Attendance percentages are intentionally masked on this Gate Pass. Scan the QR code to confirm live approval status.'
-          : 'DoC Yellow Form & Co-Curricular Claims Portal · Generated server-side with SHA-256 verification. Not an official KP screenshot.',
+        type === 'gate_pass' || type === 'student_copy'
+          ? 'Notice: Attendance percentages are intentionally masked on this document. Scan the QR code to confirm live approval status.'
+          : 'DoC Yellow Form & Co-Curricular Claims Portal · Strictly one date per claim sheet · Generated server-side with SHA-256 verification.',
         42,
         footerY,
         { width: 511, align: 'center' }
