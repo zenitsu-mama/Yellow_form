@@ -46,9 +46,7 @@ export function mapBatchRow(row: typeof claimBatches.$inferSelect): ClaimBatch {
     ipmApplicationNo: row.ipmApplicationNo,
     clubId: row.clubId,
     eventName: row.eventName,
-    activityType: row.activityType,
     purpose: row.purpose,
-    additionalDetails: row.additionalDetails,
     eventStartDate: row.eventStartDate,
     eventEndDate: row.eventEndDate,
     postDeadlineAt: row.postDeadlineAt.toISOString(),
@@ -82,10 +80,8 @@ export function mapEntryRow(row: typeof claimEntries.$inferSelect): ClaimEntry {
     batchId: row.batchId,
     regNo: row.regNo,
     studentName: row.studentName,
-    studentEmail: row.studentEmail,
     submittedByEmail: row.submittedByEmail ?? null,
     className: row.className,
-    roleInEvent: row.roleInEvent,
     claimDate: row.claimDate,
     periods: row.periods,
     attendanceWithoutClaims: Number(row.attendanceWithoutClaims),
@@ -294,14 +290,56 @@ export async function syncAllBatchDaySheets(): Promise<void> {
 
 let seedPromise: Promise<void> | null = null;
 
+function isTransientDbStartupError(err: unknown): boolean {
+  const parts: string[] = [];
+  if (err && typeof err === 'object') {
+    const e = err as { message?: string; code?: string; cause?: { message?: string; code?: string } };
+    if (e.message) parts.push(e.message);
+    if (e.code) parts.push(e.code);
+    if (e.cause?.message) parts.push(e.cause.message);
+    if (e.cause?.code) parts.push(e.cause.code);
+  }
+  const combined = parts.join(' ').toLowerCase();
+  return (
+    combined.includes('connection terminated') ||
+    combined.includes('connection timeout') ||
+    combined.includes('timeout expired') ||
+    combined.includes('etimedout') ||
+    combined.includes('econnrefused') ||
+    combined.includes('econnreset') ||
+    combined.includes('57p03') ||
+    combined.includes('starting up')
+  );
+}
+
 export async function ensureSeeded(): Promise<void> {
   if (!seedPromise) {
-    seedPromise = runSeedOnce()
-      .then(() => syncAllBatchDaySheets())
-      .catch((err) => {
-        seedPromise = null;
-        throw wrapDbError('ensureSeeded', err);
-      });
+    seedPromise = (async () => {
+      const maxAttempts = 3;
+      let lastErr: unknown;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          await runSeedOnce();
+          await syncAllBatchDaySheets();
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxAttempts && isTransientDbStartupError(err)) {
+            const delayMs = attempt * 1500;
+            console.warn(
+              `[DB] Cloud SQL waking up (attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms...`
+            );
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastErr;
+    })().catch((err) => {
+      seedPromise = null;
+      throw wrapDbError('ensureSeeded', err);
+    });
   }
   return seedPromise;
 }
@@ -375,9 +413,7 @@ async function runSeedOnce(): Promise<void> {
       ipmApplicationNo: '2604792',
       clubId: docmun.id,
       eventName: 'DOCMUN 6.0',
-      activityType: 'CO_CURRICULAR',
       purpose: 'Organizing committee, logistics, and technical desk duties for inter-collegiate Model UN conference.',
-      additionalDetails: 'Covers committee room setup, registration desk, and closing plenary operations across Main Auditorium.',
       eventStartDate: dMinus6,
       eventEndDate: dMinus5,
       postDeadlineAt: new Date(computePostDeadlineIso(dMinus5)),
@@ -404,9 +440,7 @@ async function runSeedOnce(): Promise<void> {
           batchId: b1.id,
           regNo: '2411205',
           studentName: 'Aarav Patel',
-          studentEmail: 'aarav.patel@christuniversity.in',
           className: '4BCOMAFA',
-          roleInEvent: 'Organizing Committee',
           claimDate: dMinus6,
           periods: ['Period9_45AM', 'Period10_45AM', 'Period11_45AM', 'Period12_45PM'],
           attendanceWithoutClaims: '82.40',
@@ -420,9 +454,7 @@ async function runSeedOnce(): Promise<void> {
           batchId: b1.id,
           regNo: '2411318',
           studentName: 'Diya Subramanian',
-          studentEmail: 'diya.subramanian@christuniversity.in',
           className: '4BCOMH',
-          roleInEvent: 'Logistics',
           claimDate: dMinus6,
           periods: ['Period7AM', 'Period8AM', 'Period9AM'],
           attendanceWithoutClaims: '71.50',
@@ -436,9 +468,7 @@ async function runSeedOnce(): Promise<void> {
           batchId: b1.id,
           regNo: '2411402',
           studentName: 'Siddharth Rao',
-          studentEmail: 'siddharth.rao@christuniversity.in',
           className: '4BCOMF&A',
-          roleInEvent: 'Technical Desk',
           claimDate: dMinus5,
           periods: ['Period9_45AM', 'Period10_45AM', 'Period11_45AM', 'Period1_45PM'],
           attendanceWithoutClaims: '88.00',
@@ -452,9 +482,7 @@ async function runSeedOnce(): Promise<void> {
           batchId: b1.id,
           regNo: '2411519',
           studentName: 'Tanvi Deshmukh',
-          studentEmail: 'tanvi.deshmukh@christuniversity.in',
           className: '2BCOMAFA',
-          roleInEvent: 'Hospitality',
           claimDate: dMinus6,
           periods: ['Period9_45AM', 'Period10_45AM'],
           attendanceWithoutClaims: '79.30',
@@ -520,9 +548,7 @@ async function runSeedOnce(): Promise<void> {
       batchCode: 'DOC-2026-0042',
       clubId: analytica.id,
       eventName: 'DoC Analytica Data Summit',
-      activityType: 'DEPARTMENTAL_ACTIVITIES',
       purpose: 'Student organizing team managing analytics workshops, speaker coordination, and lab facilitation.',
-      additionalDetails: 'Two volunteers flagged below 75% physical attendance for explicit Faculty & Associate HoD review.',
       eventStartDate: dPlus2,
       eventEndDate: dPlus3,
       postDeadlineAt: new Date(computePostDeadlineIso(dPlus3)),
@@ -541,9 +567,7 @@ async function runSeedOnce(): Promise<void> {
         batchId: b2.id,
         regNo: '2411205',
         studentName: 'Aarav Patel',
-        studentEmail: 'aarav.patel@christuniversity.in',
         className: '4BCOMAFA',
-        roleInEvent: 'Technical Desk',
         claimDate: dPlus2,
         periods: ['Period9_45AM', 'Period10_45AM', 'Period11_45AM'],
         attendanceWithoutClaims: '82.40',
@@ -555,9 +579,7 @@ async function runSeedOnce(): Promise<void> {
         batchId: b2.id,
         regNo: '2412041',
         studentName: 'Ananya Iyer',
-        studentEmail: 'ananya.iyer@christuniversity.in',
         className: '4BCOMA',
-        roleInEvent: 'Organizing Committee',
         claimDate: dPlus2,
         periods: ['Period7AM', 'Period8AM', 'Period9AM', 'Period10AM'],
         attendanceWithoutClaims: '72.10',
@@ -569,9 +591,7 @@ async function runSeedOnce(): Promise<void> {
         batchId: b2.id,
         regNo: '2412188',
         studentName: 'Vikramaditya Shetty',
-        studentEmail: 'vikram.shetty@christuniversity.in',
         className: '2BCOMB',
-        roleInEvent: 'Media & Design',
         claimDate: dPlus3,
         periods: ['Period9_45AM', 'Period10_45AM', 'Period11_45AM', 'Period12_45PM'],
         attendanceWithoutClaims: '69.80',
@@ -598,7 +618,6 @@ async function runSeedOnce(): Promise<void> {
       batchCode: 'DOC-2026-0043',
       clubId: cuca.id,
       eventName: 'CUCA Finance Colloquium',
-      activityType: 'DEPARTMENTAL_ACTIVITIES',
       purpose: 'Event hospitality, stage management, and registration support for panel discussion with CFO guests.',
       eventStartDate: dMinus2,
       eventEndDate: dMinus1,
@@ -624,9 +643,7 @@ async function runSeedOnce(): Promise<void> {
           batchId: b3.id,
           regNo: '2411205',
           studentName: 'Aarav Patel',
-          studentEmail: 'aarav.patel@christuniversity.in',
           className: '4BCOMAFA',
-          roleInEvent: 'Volunteer',
           claimDate: dMinus2,
           periods: ['Period9_45AM', 'Period10_45AM', 'Period11_45AM'],
           attendanceWithoutClaims: '82.40',
@@ -640,9 +657,7 @@ async function runSeedOnce(): Promise<void> {
           batchId: b3.id,
           regNo: '2413012',
           studentName: 'Rohan Matthew',
-          studentEmail: 'rohan.matthew@christuniversity.in',
           className: '4BCOMH',
-          roleInEvent: 'Logistics',
           claimDate: dMinus1,
           periods: ['Period7AM', 'Period8AM', 'Period9AM'],
           attendanceWithoutClaims: '86.20',
@@ -669,7 +684,6 @@ async function runSeedOnce(): Promise<void> {
       batchCode: 'DOC-2026-0044',
       clubId: analytica.id,
       eventName: 'Analytica Caseathon 2026',
-      activityType: 'CO_CURRICULAR',
       purpose: 'Volunteer roster collection for undergraduate case study competition preliminary rounds.',
       eventStartDate: dPlus6,
       eventEndDate: dPlus7,
@@ -812,14 +826,7 @@ export async function canViewBatch(user: SessionUser, batch: ClaimBatch): Promis
   if (user.role === 'CLUB_LEAD') {
     return user.clubId === batch.clubId || batch.submittedByEmail.toLowerCase() === user.email;
   }
-  const [match] = await db
-    .select({ id: claimEntries.id })
-    .from(claimEntries)
-    .where(
-      and(eq(claimEntries.batchId, batch.id), eq(claimEntries.studentEmail, user.email))
-    )
-    .limit(1);
-  return Boolean(match);
+  return false;
 }
 
 export async function appendAuditLog(params: {
@@ -1019,7 +1026,7 @@ export async function listBatchesForUser(user: SessionUser): Promise<EnrichedBat
           ? user.assignedClubIds.includes(b.clubId)
           : user.role === 'CLUB_LEAD'
           ? user.clubId === b.clubId || b.submittedByEmail.toLowerCase() === user.email
-          : bEntries.some((e) => e.studentEmail?.toLowerCase() === user.email);
+          : false;
 
       if (!visible) continue;
       const club = clubMap.get(b.clubId);

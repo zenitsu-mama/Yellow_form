@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check, Copy, ExternalLink, Plus, QrCode, Search } from 'lucide-react';
 import type { EnrichedBatch, SessionUser } from '../lib/types';
-import { ACTIVITY_CATEGORY_LABELS } from '../lib/validation';
 import { formatDateRange, ROLE_LABELS } from '../lib/utils';
 import { StatusTag } from './StatusTag';
 
@@ -191,7 +190,7 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                 <th className="py-3.5 px-5 lg:px-6 whitespace-nowrap">Batch &amp; Event</th>
@@ -202,7 +201,7 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                 <th className="py-3.5 px-5 lg:px-6 whitespace-nowrap text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
+            <tbody className="divide-y divide-slate-200 text-sm">
               {filtered.map((b) => (
                 <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-4 px-5 lg:px-6">
@@ -211,8 +210,6 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                       <span className="font-mono">{b.batchCode}</span>
                       <span aria-hidden="true">·</span>
                       <span>{b.clubName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{ACTIVITY_CATEGORY_LABELS[b.activityType]}</span>
                     </div>
                   </td>
                   <td className="py-4 px-5 lg:px-6 font-mono tabular-nums text-[13px] text-slate-700 whitespace-nowrap">
@@ -276,8 +273,8 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                   <td className="py-4 px-5 lg:px-6 whitespace-nowrap">
                     <StatusTag status={b.status} short />
                   </td>
-                  <td className="py-4 px-5 lg:px-6 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-2">
+                  <td className="py-4 px-5 lg:px-6 text-right align-middle whitespace-nowrap">
+                    <div className="inline-flex flex-col items-stretch gap-1.5 w-[112px]">
                       {isOwnClubLead(b) &&
                         b.inviteOpen &&
                         (b.status === 'DRAFT' || b.status === 'CHANGES_REQUESTED_PRE') && (
@@ -285,7 +282,7 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                             <button
                               onClick={() => void handleCopyInviteLink(b)}
                               title="Copy volunteer team invite link"
-                              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-[#0B2545] whitespace-nowrap"
+                              className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-[#0B2545] whitespace-nowrap"
                             >
                               {copiedBatchId === b.id ? (
                                 <Check className="w-3.5 h-3.5 text-emerald-700" />
@@ -297,7 +294,7 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                             <button
                               onClick={() => onNavigate(`/join/${b.inviteToken}`)}
                               title="Open volunteer team invite form"
-                              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 whitespace-nowrap"
+                              className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 whitespace-nowrap"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                               <span>Open Invite</span>
@@ -310,9 +307,10 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                         <button
                           onClick={() => onNavigate(`/verify/${b.batchCode}`)}
                           title="Open Public QR Gate Pass"
-                          className="p-2 rounded border border-slate-200 hover:bg-slate-100 text-slate-600"
+                          className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-600"
                         >
-                          <QrCode className="w-4 h-4" />
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>QR Pass</span>
                         </button>
                       )}
                       <button
@@ -330,7 +328,7 @@ export function DashboardView({ user, batches, onNavigate }: DashboardViewProps)
                             onNavigate(`/batches/${b.id}`);
                           }
                         }}
-                        className="px-3.5 py-2 rounded border border-slate-300 hover:bg-[#0B2545] hover:text-white hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors whitespace-nowrap"
+                        className="inline-flex items-center justify-center w-full px-3 py-1.5 rounded border border-slate-300 hover:bg-[#0B2545] hover:text-white hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors whitespace-nowrap"
                       >
                         {(user.role === 'FACULTY_COORDINATOR' ||
                           user.role === 'ASSOCIATE_HOD') &&

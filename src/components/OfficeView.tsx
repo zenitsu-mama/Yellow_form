@@ -188,7 +188,7 @@ export function OfficeView({ user, batches, onNavigate, onRefresh }: OfficeViewP
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                 <th className="py-2.5 px-4 whitespace-nowrap">Batch &amp; Event</th>
@@ -199,7 +199,7 @@ export function OfficeView({ user, batches, onNavigate, onRefresh }: OfficeViewP
                 <th className="py-2.5 px-4 whitespace-nowrap text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-slate-200 text-xs">
               {filtered.map((b) => {
                 const sheets = b.daySheets ?? [];
                 const isMultiDay = sheets.length > 1;

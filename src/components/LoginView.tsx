@@ -86,7 +86,6 @@ export function LoginView({
       setStageLabel('3. Verifying with server...');
       const res = await apiRequest<{ user: SessionUser }>('/api/auth/me', {
         bearerToken: idToken,
-        timeoutMs: AUTH_TIMEOUT_MS,
         signal: controller.signal,
       });
 

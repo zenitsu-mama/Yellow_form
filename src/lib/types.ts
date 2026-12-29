@@ -5,11 +5,6 @@ export type UserRole =
   | 'ASSOCIATE_HOD'
   | 'DOC_OFFICE_ADMIN';
 
-export type ActivityCategory =
-  | 'CO_CURRICULAR'
-  | 'EXTRA_CURRICULAR'
-  | 'DEPARTMENTAL_ACTIVITIES';
-
 export type BatchStatus =
   | 'DRAFT'
   | 'PENDING_L1_PRE'
@@ -62,9 +57,7 @@ export interface ClaimBatch {
   ipmApplicationNo: string | null;
   clubId: string;
   eventName: string;
-  activityType: ActivityCategory;
   purpose: string;
-  additionalDetails: string | null;
   eventStartDate: string; // YYYY-MM-DD
   eventEndDate: string;   // YYYY-MM-DD
   postDeadlineAt: string; // ISO string corresponding to event_end_date + 3d 23:59:59 IST
@@ -96,10 +89,8 @@ export interface ClaimEntry {
   batchId: string;
   regNo: string;
   studentName: string;
-  studentEmail: string | null;
   submittedByEmail: string | null;
   className: string;
-  roleInEvent: string;
   claimDate: string; // YYYY-MM-DD
   periods: string[];
   attendanceWithoutClaims: number;
@@ -196,7 +187,6 @@ export interface PublicVerifyResponse {
   eventName: string;
   clubName: string;
   clubCode: string;
-  activityType: ActivityCategory;
   purpose: string;
   eventStartDate: string;
   eventEndDate: string;
@@ -227,7 +217,6 @@ export interface PublicVerifyResponse {
     regNo: string;
     studentName: string;
     className: string;
-    roleInEvent: string;
     claimDate: string;
     periods: string[];
     entryStatus: EntryState;

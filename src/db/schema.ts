@@ -20,12 +20,6 @@ export const userRoleEnum = pgEnum('user_role', [
   'DOC_OFFICE_ADMIN',
 ]);
 
-export const activityCategoryEnum = pgEnum('activity_category', [
-  'CO_CURRICULAR',
-  'EXTRA_CURRICULAR',
-  'DEPARTMENTAL_ACTIVITIES',
-]);
-
 export const batchStatusEnum = pgEnum('batch_status', [
   'DRAFT',
   'PENDING_L1_PRE',
@@ -108,11 +102,7 @@ export const claimBatches = pgTable(
       .notNull()
       .references(() => clubs.id),
     eventName: text('event_name').notNull(),
-    activityType: activityCategoryEnum('activity_type')
-      .default('DEPARTMENTAL_ACTIVITIES')
-      .notNull(),
     purpose: text('purpose').notNull(),
-    additionalDetails: text('additional_details'),
     eventStartDate: text('event_start_date').notNull(), // YYYY-MM-DD
     eventEndDate: text('event_end_date').notNull(),     // YYYY-MM-DD
     postDeadlineAt: timestamp('post_deadline_at', { withTimezone: true }).notNull(),
@@ -151,10 +141,8 @@ export const claimEntries = pgTable(
       .references(() => claimBatches.id, { onDelete: 'cascade' }),
     regNo: text('reg_no').notNull(),
     studentName: text('student_name').notNull(),
-    studentEmail: text('student_email'),
     submittedByEmail: text('submitted_by_email'),
     className: text('class_name').notNull(),
-    roleInEvent: text('role_in_event').default('Volunteer').notNull(),
     claimDate: text('claim_date').notNull(), // YYYY-MM-DD
     periods: text('periods').array().notNull(),
     attendanceWithoutClaims: numeric('attendance_without_claims', { precision: 5, scale: 2 }).notNull(),

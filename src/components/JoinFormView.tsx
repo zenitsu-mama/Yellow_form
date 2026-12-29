@@ -25,11 +25,13 @@ import type { ClaimEntry, SessionUser } from '../lib/types';
 import {
   CHRIST_EMAIL_REGEX,
   DOC_CLASS_CODES,
-  EVENT_ROLES,
   MORNING_PERIODS,
+  MORNING_SHIFT_LABEL,
   PERIOD_LABELS,
+  PERIOD_RANGE_LABELS,
   REG_NO_REGEX,
   REGULAR_PERIODS,
+  REGULAR_SHIFT_LABEL,
   formatDateDDMMYYYY,
 } from '../lib/validation';
 
@@ -40,15 +42,9 @@ interface InviteInfo {
   batchCode: string;
   eventName: string;
   clubName: string;
-  activityType: string;
-  eventStartDate: string;
-  eventEndDate: string;
-  allowedDates: string[];
-  daySheets?: {
-    claimDate: string;
-    sheetCode: string;
-    ipmApplicationNo: string | null;
-  }[];
+  claimDate: string;
+  sheetCode: string;
+  ipmApplicationNo: string | null;
   inviteOpen: boolean;
   status: string;
   submittedCount: number;
@@ -59,13 +55,11 @@ interface MemberDraftRow {
   uid: string;
   regNo: string;
   studentName: string;
-  studentEmail: string;
   className: string;
-  roleInEvent: string;
   attendanceWithoutClaims: string;
   attendanceWithClaims: string;
   shiftMode: 'REGULAR' | 'MORNING';
-  selections: Record<string, string[]>;
+  periods: string[];
   expanded: boolean;
 }
 
@@ -100,26 +94,20 @@ function createBlankRow(overrides?: Partial<MemberDraftRow>): MemberDraftRow {
     uid: `row-${uidCounter}`,
     regNo: '',
     studentName: '',
-    studentEmail: '',
     className: '4BCOMAFA',
-    roleInEvent: 'Volunteer',
     attendanceWithoutClaims: '',
     attendanceWithClaims: '',
     shiftMode: 'REGULAR',
-    selections: {},
+    periods: [],
     expanded: true,
     ...overrides,
   };
 }
 
-function cloneSelections(selections: Record<string, string[]>): Record<string, string[]> {
-  const next: Record<string, string[]> = {};
-  for (const [date, periods] of Object.entries(selections)) {
-    if (periods.length > 0) {
-      next[date] = [...periods];
-    }
-  }
-  return next;
+function getSheetQueryParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const val = new URLSearchParams(window.location.search).get('sheet');
+  return val && val.trim().length > 0 ? val.trim() : null;
 }
 
 export function JoinFormView({
@@ -145,10 +133,13 @@ export function JoinFormView({
   const [receipt, setReceipt] = useState<SubmissionReceipt | null>(null);
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
 
+  const requestedSheet = useMemo(() => getSheetQueryParam(), []);
+
   const fetchInviteInfo = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<InviteInfo>(`/api/join/${token}`);
+      const qs = requestedSheet ? `?sheet=${encodeURIComponent(requestedSheet)}` : '';
+      const res = await apiRequest<InviteInfo>(`/api/join/${token}${qs}`);
       setInfo(res);
       setError(null);
     } catch (err) {
@@ -156,7 +147,7 @@ export function JoinFormView({
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, requestedSheet]);
 
   useEffect(() => {
     void fetchInviteInfo();
@@ -210,7 +201,6 @@ export function JoinFormView({
       setLoginStage('3. Verifying @christuniversity.in identity...');
       const res = await apiRequest<{ user: SessionUser }>('/api/auth/christ-identity', {
         bearerToken: idToken,
-        timeoutMs: AUTH_TIMEOUT_MS,
         signal: controller.signal,
       });
 
@@ -242,26 +232,15 @@ export function JoinFormView({
     setSubmitError(null);
   };
 
-  const toggleDatePeriod = (uid: string, date: string, period: string) => {
+  const togglePeriod = (uid: string, period: string) => {
     setRows((prev) =>
       prev.map((r) => {
         if (r.uid !== uid) return r;
-        const current = r.selections[date] ?? [];
-        if (current.includes(period)) {
-          const nextPeriods = current.filter((p) => p !== period);
-          const nextSelections = { ...r.selections };
-          if (nextPeriods.length === 0) {
-            delete nextSelections[date];
-          } else {
-            nextSelections[date] = nextPeriods;
-          }
-          return { ...r, selections: nextSelections };
+        if (r.periods.includes(period)) {
+          return { ...r, periods: r.periods.filter((p) => p !== period) };
         }
-        if (current.length >= 6) return r;
-        return {
-          ...r,
-          selections: { ...r.selections, [date]: [...current, period] },
-        };
+        if (r.periods.length >= 6) return r;
+        return { ...r, periods: [...r.periods, period] };
       })
     );
     setServerRowErrors({});
@@ -277,13 +256,12 @@ export function JoinFormView({
           ? {
               ...row,
               studentName: user.fullName,
-              studentEmail: CHRIST_EMAIL_REGEX.test(user.email) ? user.email : '',
               expanded: true,
             }
           : row
       );
     });
-    flashNotice('Filled Row 1 with your name and @christuniversity.in email.');
+    flashNotice('Filled Row 1 with your name.');
   };
 
   const handleAddRows = (count: number) => {
@@ -302,16 +280,15 @@ export function JoinFormView({
       const source = prev[index];
       const copy = createBlankRow({
         className: source.className,
-        roleInEvent: source.roleInEvent,
         shiftMode: source.shiftMode,
-        selections: cloneSelections(source.selections),
+        periods: [...source.periods],
         expanded: true,
       });
       const next = [...prev];
       next.splice(index + 1, 0, copy);
       return next;
     });
-    flashNotice(`Duplicated Row ${index + 1} schedule (Class, Role, Dates, Shift & Periods).`);
+    flashNotice(`Duplicated Row ${index + 1} (Class, Shift & Periods).`);
   };
 
   const handleApplyRow1ToAll = () => {
@@ -324,11 +301,11 @@ export function JoinFormView({
           : {
               ...row,
               shiftMode: first.shiftMode,
-              selections: cloneSelections(first.selections),
+              periods: [...first.periods],
             }
       );
     });
-    flashNotice('Applied Row 1 dates, shift, and periods to all rows.');
+    flashNotice('Applied Row 1 Shift & Periods to all rows.');
   };
 
   const handleRemoveRow = (uid: string) => {
@@ -342,33 +319,20 @@ export function JoinFormView({
     [info?.existingKeys]
   );
 
-  const daySheetByDate = useMemo(() => {
-    const map = new Map<string, { sheetCode: string; ipmApplicationNo: string | null }>();
-    for (const ds of info?.daySheets ?? []) {
-      map.set(ds.claimDate, {
-        sheetCode: ds.sheetCode,
-        ipmApplicationNo: ds.ipmApplicationNo,
-      });
-    }
-    return map;
-  }, [info?.daySheets]);
-
-  // Live validation across all rows + duplicate detection (both in-form and in-batch)
+  // Live validation across all rows + duplicate detection (date is locked server-side to info.claimDate)
   const validation = useMemo(() => {
     const errorsByRow: string[][] = rows.map(() => []);
-    const seenPairs = new Map<string, number>();
-    let totalStudentDays = 0;
+    const seenRegs = new Map<string, number>();
+    const lockedDate = info?.claimDate ?? '';
     let flaggedBelow75Rows = 0;
 
     rows.forEach((row, idx) => {
       const regNo = row.regNo.trim();
       const name = row.studentName.trim();
-      const email = row.studentEmail.trim().toLowerCase();
       const withoutStr = row.attendanceWithoutClaims.trim();
       const withStr = row.attendanceWithClaims.trim();
       const withoutVal = Number(withoutStr);
       const withVal = Number(withStr);
-      const dateEntries = Object.entries(row.selections).filter(([, p]) => p.length > 0);
 
       if (!REG_NO_REGEX.test(regNo)) {
         errorsByRow[idx].push('Reg No must be exactly 7 digits.');
@@ -376,43 +340,33 @@ export function JoinFormView({
       if (name.length < 2) {
         errorsByRow[idx].push('Enter student full name.');
       }
-      if (email && !CHRIST_EMAIL_REGEX.test(email)) {
-        errorsByRow[idx].push('Teammate email must end with @christuniversity.in.');
-      }
       if (withoutStr === '' || Number.isNaN(withoutVal) || withoutVal < 0 || withoutVal > 100) {
-        errorsByRow[idx].push('Enter Att. % (without claims) between 0 and 100.');
+        errorsByRow[idx].push('Enter Without Claims (%) between 0 and 100.');
       } else if (withoutVal < 75) {
-        flaggedBelow75Rows += Math.max(1, dateEntries.length);
+        flaggedBelow75Rows += 1;
       }
       if (withStr === '' || Number.isNaN(withVal) || withVal < 0 || withVal > 100) {
-        errorsByRow[idx].push('Enter Att. % (with claims) between 0 and 100.');
+        errorsByRow[idx].push('Enter With Claims (%) between 0 and 100.');
       } else if (!Number.isNaN(withoutVal) && withVal < withoutVal) {
-        errorsByRow[idx].push('Att. % with claims must be ≥ without claims.');
+        errorsByRow[idx].push('With Claims (%) must be ≥ Without Claims (%).');
       }
-      if (dateEntries.length === 0) {
-        errorsByRow[idx].push('Select at least 1 date and period.');
+      if (row.periods.length === 0) {
+        errorsByRow[idx].push('Select at least 1 period.');
+      } else if (row.periods.length > 6) {
+        errorsByRow[idx].push('Max 6 periods allowed per student.');
       }
 
-      for (const [date, periods] of dateEntries) {
-        totalStudentDays += 1;
-        if (periods.length > 6) {
-          errorsByRow[idx].push(`Max 6 periods allowed on ${formatDateDDMMYYYY(date)}.`);
+      if (REG_NO_REGEX.test(regNo)) {
+        if (seenRegs.has(regNo)) {
+          const firstIdx = seenRegs.get(regNo)!;
+          errorsByRow[idx].push(`Duplicate Reg No ${regNo} — already in Row ${firstIdx + 1}.`);
+        } else {
+          seenRegs.set(regNo, idx);
         }
-        if (REG_NO_REGEX.test(regNo)) {
-          const key = `${regNo}|${date}`;
-          if (seenPairs.has(key)) {
-            const firstIdx = seenPairs.get(key)!;
-            errorsByRow[idx].push(
-              `Duplicate (${regNo}, ${formatDateDDMMYYYY(date)}) — already in Row ${firstIdx + 1}.`
-            );
-          } else {
-            seenPairs.set(key, idx);
-          }
-          if (existingKeySet.has(key)) {
-            errorsByRow[idx].push(
-              `Already submitted: ${regNo} on ${formatDateDDMMYYYY(date)} is already in this batch.`
-            );
-          }
+        if (lockedDate && existingKeySet.has(`${regNo}|${lockedDate}`)) {
+          errorsByRow[idx].push(
+            `Already submitted: ${regNo} is already on this claim sheet (${formatDateDDMMYYYY(lockedDate)}).`
+          );
         }
       }
 
@@ -431,13 +385,13 @@ export function JoinFormView({
       errorsByRow,
       totalErrors,
       memberCount: rows.length,
-      totalStudentDays,
       flaggedBelow75Rows,
     };
-  }, [rows, existingKeySet, serverRowErrors]);
+  }, [rows, existingKeySet, serverRowErrors, info?.claimDate]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!info) return;
     setSubmitError(null);
     setServerRowErrors({});
 
@@ -451,17 +405,14 @@ export function JoinFormView({
     setSubmitting(true);
     try {
       const payload = {
+        sheetCode: info.sheetCode,
         entries: rows.map((r) => ({
           regNo: r.regNo.trim(),
           studentName: r.studentName.trim(),
-          studentEmail: r.studentEmail.trim().toLowerCase() || null,
           className: r.className,
-          roleInEvent: r.roleInEvent,
           attendanceWithoutClaims: Number(r.attendanceWithoutClaims),
           attendanceWithClaims: Number(r.attendanceWithClaims),
-          dateSelections: Object.entries(r.selections)
-            .filter(([, periods]) => periods.length > 0)
-            .map(([claimDate, periods]) => ({ claimDate, periods })),
+          periods: r.periods,
         })),
       };
 
@@ -523,7 +474,7 @@ export function JoinFormView({
   };
 
   const isChristUser = Boolean(user && CHRIST_EMAIL_REGEX.test(user.email));
-  const row1HasDates = Object.values(rows[0]?.selections ?? {}).some((p) => p.length > 0);
+  const row1HasPeriods = (rows[0]?.periods.length ?? 0) > 0;
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] pb-28">
@@ -550,32 +501,28 @@ export function JoinFormView({
 
         {info && (
           <>
-            {/* Header Banner */}
+            {/* Header Banner — Date & Yellow Form App No. strictly read-only */}
             <div className="bg-[#0B2545] text-white rounded-lg p-5 lg:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="text-xs text-[#FEF08A] font-medium">
-                  {info.clubName} · {info.batchCode}
+                  {info.clubName} · {info.sheetCode}
                 </div>
                 <h1 className="text-xl lg:text-2xl font-bold mt-1">{info.eventName}</h1>
-                <p className="text-xs text-slate-300 mt-1">
-                  Team Roster Entry · {formatDateDDMMYYYY(info.eventStartDate)} to{' '}
-                  {formatDateDDMMYYYY(info.eventEndDate)} · {info.submittedCount} member(s) already submitted
-                </p>
-                {info.daySheets && info.daySheets.some((ds) => ds.ipmApplicationNo) && (
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    {info.daySheets.map((ds) => (
-                      <span
-                        key={ds.claimDate}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/10 border border-white/20 text-[11px] font-mono text-white"
-                      >
-                        <span className="text-slate-300">{formatDateDDMMYYYY(ds.claimDate)}:</span>
-                        <span className="font-semibold text-[#FEF08A]">
-                          {ds.ipmApplicationNo ?? 'Unassigned'}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                )}
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/20 text-xs font-mono text-white">
+                    <span className="text-slate-300">Claim Date:</span>
+                    <span className="font-semibold">{formatDateDDMMYYYY(info.claimDate)}</span>
+                  </span>
+                  {info.ipmApplicationNo && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/20 text-xs font-mono text-white">
+                      <span className="text-slate-300">Yellow Form App No.:</span>
+                      <span className="font-semibold text-[#FEF08A]">{info.ipmApplicationNo}</span>
+                    </span>
+                  )}
+                  <span className="text-xs text-slate-300">
+                    {info.submittedCount} member(s) already submitted
+                  </span>
+                </div>
               </div>
               {user && isChristUser && (
                 <div className="bg-white/10 border border-white/15 rounded-md px-3.5 py-2 text-xs">
@@ -587,7 +534,7 @@ export function JoinFormView({
 
             {!info.inviteOpen ? (
               <div className="bg-white border border-amber-200 rounded-lg p-6 text-sm text-amber-900">
-                Team submissions are currently closed for this batch ({info.status}). Contact your Club Lead if additional teammates need to be added.
+                Team submissions are currently closed for this claim sheet ({info.status}). Contact your Club Lead if additional teammates need to be added.
               </div>
             ) : !user ? (
               <div className="max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4">
@@ -654,8 +601,9 @@ export function JoinFormView({
                         Team Details Recorded ({receipt.saved} row{receipt.saved === 1 ? '' : 's'})
                       </h2>
                       <p className="text-xs text-slate-600 mt-1">
-                        Saved <span className="font-semibold">{receipt.memberCount}</span> member(s) ·{' '}
-                        <span className="font-semibold">{receipt.saved}</span> student-day row(s) · Entered by{' '}
+                        Saved <span className="font-semibold">{receipt.memberCount}</span> member(s) on{' '}
+                        <span className="font-mono font-semibold">{formatDateDDMMYYYY(info.claimDate)}</span>{' '}
+                        · Entered by{' '}
                         <span className="font-mono font-semibold text-[#0B2545]">
                           {receipt.submittedByEmail}
                         </span>
@@ -677,92 +625,67 @@ export function JoinFormView({
                   </button>
                 </div>
 
-                <div className="space-y-4">
-                  {Array.from(
-                    receipt.entries.reduce((map, entry) => {
-                      const list = map.get(entry.claimDate) ?? [];
-                      list.push(entry);
-                      map.set(entry.claimDate, list);
-                      return map;
-                    }, new Map<string, ClaimEntry[]>())
-                  )
-                    .sort(([a], [b]) => a.localeCompare(b))
-                    .map(([dateKey, dateEntries]) => (
-                      <div key={dateKey} className="overflow-x-auto border border-slate-200 rounded-md">
-                        <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs">
-                          <span className="font-bold text-[#0B2545]">
-                            Daily Claim Sheet:{' '}
-                            <span className="font-mono">{formatDateDDMMYYYY(dateKey)}</span>
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-600">
-                            {dateEntries.length} row{dateEntries.length === 1 ? '' : 's'}
-                          </span>
-                        </div>
-                        <table className="w-full text-left border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                              <th className="py-2 px-3">Reg No</th>
-                              <th className="py-2 px-3">Student &amp; Class</th>
-                              <th className="py-2 px-3">Date</th>
-                              <th className="py-2 px-3">Periods</th>
-                              <th className="py-2 px-3 text-right whitespace-nowrap">
-                                Without Claims (%)
-                              </th>
-                              <th className="py-2 px-3 text-right whitespace-nowrap">
-                                With Claims (%)
-                              </th>
-                              <th className="py-2 px-3">Entered By</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {dateEntries.map((en) => (
-                              <tr key={en.id}>
-                                <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
-                                  {en.regNo}
-                                </td>
-                                <td className="py-2 px-3">
-                                  <div className="font-semibold text-slate-900">{en.studentName}</div>
-                                  <div className="text-[11px] text-slate-500">
-                                    {en.className} · {en.roleInEvent}
-                                    {en.studentEmail && ` · ${en.studentEmail}`}
-                                  </div>
-                                </td>
-                                <td className="py-2 px-3 font-mono whitespace-nowrap">
-                                  {formatDateDDMMYYYY(en.claimDate)}
-                                </td>
-                                <td className="py-2 px-3 font-mono text-[11px]">
-                                  {en.periods.map((p) => PERIOD_LABELS[p] ?? p).join(', ')}
-                                </td>
-                                <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                                  <div className="inline-flex items-center justify-end gap-1.5">
-                                    <span
-                                      className={
-                                        en.isBelow75Flag
-                                          ? 'font-bold text-red-700'
-                                          : 'text-slate-900'
-                                      }
-                                    >
-                                      {en.attendanceWithoutClaims.toFixed(1)}%
-                                    </span>
-                                    {en.isBelow75Flag && (
-                                      <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
-                                        &lt;75%
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800">
-                                  {en.attendanceWithClaims.toFixed(1)}%
-                                </td>
-                                <td className="py-2 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                                  {en.submittedByEmail}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))}
+                <div className="overflow-x-auto border border-slate-200 rounded-md">
+                  <table className="w-full text-left border-collapse text-xs [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                        <th className="py-2 px-3">Reg No</th>
+                        <th className="py-2 px-3">Student &amp; Class</th>
+                        <th className="py-2 px-3">Claim Date</th>
+                        <th className="py-2 px-3">Periods</th>
+                        <th className="py-2 px-3 text-right whitespace-nowrap">
+                          Without Claims (%)
+                        </th>
+                        <th className="py-2 px-3 text-right whitespace-nowrap">
+                          With Claims (%)
+                        </th>
+                        <th className="py-2 px-3">Entered By</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {receipt.entries.map((en) => (
+                        <tr key={en.id}>
+                          <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                            {en.regNo}
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="font-semibold text-slate-900">{en.studentName}</div>
+                            <div className="text-[11px] text-slate-500">{en.className}</div>
+                          </td>
+                          <td className="py-2 px-3 font-mono whitespace-nowrap">
+                            {formatDateDDMMYYYY(en.claimDate)}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[11px]">
+                            {en.periods.map((p) => PERIOD_RANGE_LABELS[p] ?? p).join(', ')}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <span
+                                className={
+                                  en.isBelow75Flag
+                                    ? 'font-bold text-red-700'
+                                    : 'text-slate-900'
+                                }
+                              >
+                                {en.attendanceWithoutClaims.toFixed(1)}%
+                              </span>
+                              {en.isBelow75Flag && (
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                                  &lt;75%
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800">
+                            {en.attendanceWithClaims.toFixed(1)}%
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                            {en.submittedByEmail}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             ) : (
@@ -798,22 +721,18 @@ export function JoinFormView({
                     </button>
                     <button
                       type="button"
-                      disabled={rows.length <= 1 || !row1HasDates}
+                      disabled={rows.length <= 1 || !row1HasPeriods}
                       onClick={handleApplyRow1ToAll}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700"
                     >
                       <CopyCheck className="w-3.5 h-3.5" />
-                      <span>Apply Row 1 Dates, Shift &amp; Periods to All Rows</span>
+                      <span>Apply Row 1 Shift &amp; Periods to All Rows</span>
                     </button>
                   </div>
 
                   <span className="text-[11px] font-mono text-slate-500">
                     {rows.length} / {MAX_MEMBER_ROWS} member rows
                   </span>
-                </div>
-
-                <div className="px-3.5 py-2 rounded-md bg-[#EEF3F9] border border-[#0B2545]/15 text-xs text-[#0B2545] font-medium">
-                  Entries for different dates are automatically split into separate daily claim sheets upon submission.
                 </div>
 
                 {copiedNotice && (
@@ -831,7 +750,7 @@ export function JoinFormView({
                   </div>
                 )}
 
-                {/* Member Rows — spreadsheet style on desktop, collapsible compact cards on mobile */}
+                {/* Member Rows — strictly no date picker, no Student Email, no Role */}
                 <div className="space-y-3">
                   {rows.map((row, idx) => {
                     const rowErrors = validation.errorsByRow[idx] ?? [];
@@ -840,9 +759,9 @@ export function JoinFormView({
                       row.attendanceWithoutClaims !== '' &&
                       !Number.isNaN(Number(row.attendanceWithoutClaims)) &&
                       Number(row.attendanceWithoutClaims) < 75;
-                    const selectedDayCount = Object.values(row.selections).filter(
-                      (p) => p.length > 0
-                    ).length;
+                    const isDupExisting =
+                      REG_NO_REGEX.test(row.regNo.trim()) &&
+                      existingKeySet.has(`${row.regNo.trim()}|${info.claimDate}`);
 
                     return (
                       <div
@@ -885,9 +804,6 @@ export function JoinFormView({
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[11px] font-mono text-slate-500 mr-1 hidden sm:inline">
-                              {selectedDayCount} day{selectedDayCount === 1 ? '' : 's'}
-                            </span>
                             <button
                               type="button"
                               disabled={rows.length >= MAX_MEMBER_ROWS}
@@ -926,7 +842,7 @@ export function JoinFormView({
                         {/* Row Body — always expanded on desktop, collapsible on mobile */}
                         <div className={`${row.expanded ? 'block' : 'hidden'} lg:block p-3.5 space-y-3`}>
                           {/* Core Fields Grid */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
                             <div className="lg:col-span-2">
                               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                                 Reg No (7 digits) *
@@ -947,7 +863,7 @@ export function JoinFormView({
                               />
                             </div>
 
-                            <div className="lg:col-span-2">
+                            <div className="lg:col-span-4">
                               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                                 Student Name *
                               </label>
@@ -983,181 +899,115 @@ export function JoinFormView({
                             </div>
 
                             <div className="lg:col-span-2">
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                Teammate Email (opt.)
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                                Without Claims (%) *
                               </label>
                               <input
-                                type="email"
-                                value={row.studentEmail}
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                max="100"
+                                required
+                                value={row.attendanceWithoutClaims}
                                 onChange={(e) =>
-                                  updateRow(row.uid, { studentEmail: e.target.value })
+                                  updateRow(row.uid, {
+                                    attendanceWithoutClaims: e.target.value,
+                                  })
                                 }
-                                placeholder="name@christuniversity.in"
-                                className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-[11px]"
+                                placeholder="81.5"
+                                className={`w-full h-9 px-2.5 border rounded-md font-mono text-xs ${
+                                  below75 ? 'border-amber-400 bg-amber-50' : 'border-slate-300'
+                                }`}
                               />
                             </div>
 
                             <div className="lg:col-span-2">
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                Event Role
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                                With Claims (%) *
                               </label>
-                              <select
-                                value={row.roleInEvent}
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                max="100"
+                                required
+                                value={row.attendanceWithClaims}
                                 onChange={(e) =>
-                                  updateRow(row.uid, { roleInEvent: e.target.value })
+                                  updateRow(row.uid, {
+                                    attendanceWithClaims: e.target.value,
+                                  })
                                 }
-                                className="w-full h-9 px-2 border border-slate-300 rounded-md text-xs bg-white"
-                              >
-                                {EVENT_ROLES.map((r) => (
-                                  <option key={r} value={r}>
-                                    {r}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-2 lg:col-span-2">
-                              <div>
-                                <label
-                                  title="Without Claims (%)"
-                                  className="block text-[10px] font-semibold text-slate-700 mb-1 leading-tight whitespace-nowrap"
-                                >
-                                  Without Claims (%) *
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  max="100"
-                                  required
-                                  value={row.attendanceWithoutClaims}
-                                  onChange={(e) =>
-                                    updateRow(row.uid, {
-                                      attendanceWithoutClaims: e.target.value,
-                                    })
-                                  }
-                                  placeholder="81.5"
-                                  className={`w-full h-9 px-2 border rounded-md font-mono text-xs ${
-                                    below75 ? 'border-amber-400 bg-amber-50' : 'border-slate-300'
-                                  }`}
-                                />
-                              </div>
-                              <div>
-                                <label
-                                  title="With Claims (%)"
-                                  className="block text-[10px] font-semibold text-slate-700 mb-1 leading-tight whitespace-nowrap"
-                                >
-                                  With Claims (%) *
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  max="100"
-                                  required
-                                  value={row.attendanceWithClaims}
-                                  onChange={(e) =>
-                                    updateRow(row.uid, {
-                                      attendanceWithClaims: e.target.value,
-                                    })
-                                  }
-                                  placeholder="84.2"
-                                  className="w-full h-9 px-2 border border-slate-300 rounded-md font-mono text-xs"
-                                />
-                              </div>
+                                placeholder="84.2"
+                                className="w-full h-9 px-2.5 border border-slate-300 rounded-md font-mono text-xs"
+                              />
                             </div>
                           </div>
 
-                          {/* Dates, Shift & Periods Matrix */}
+                          {/* Shift & Periods Matrix (Date strictly locked to claim sheet) */}
                           <div className="pt-2 border-t border-slate-100 space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[11px] font-semibold text-slate-700">
-                                Dates &amp; Missed Periods (max 6 per date) *
+                                Shift &amp; Missed Periods (max 6) *
                               </span>
                               <div className="inline-flex p-0.5 bg-slate-100 rounded text-[11px]">
                                 <button
                                   type="button"
                                   onClick={() => updateRow(row.uid, { shiftMode: 'MORNING' })}
-                                  className={`px-2 py-0.5 rounded font-semibold ${
+                                  className={`px-2.5 py-0.5 rounded font-semibold whitespace-nowrap ${
                                     row.shiftMode === 'MORNING'
                                       ? 'bg-white text-[#0B2545]'
                                       : 'text-slate-600'
                                   }`}
                                 >
-                                  7:00 AM Shift
+                                  {MORNING_SHIFT_LABEL}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => updateRow(row.uid, { shiftMode: 'REGULAR' })}
-                                  className={`px-2 py-0.5 rounded font-semibold ${
+                                  className={`px-2.5 py-0.5 rounded font-semibold whitespace-nowrap ${
                                     row.shiftMode === 'REGULAR'
                                       ? 'bg-white text-[#0B2545]'
                                       : 'text-slate-600'
                                   }`}
                                 >
-                                  9:45 AM Shift
+                                  {REGULAR_SHIFT_LABEL}
                                 </button>
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-                              {info.allowedDates.map((d) => {
-                                const chosen = row.selections[d] ?? [];
-                                const isDupExisting =
-                                  REG_NO_REGEX.test(row.regNo.trim()) &&
-                                  chosen.length > 0 &&
-                                  existingKeySet.has(`${row.regNo.trim()}|${d}`);
-                                return (
-                                  <div
-                                    key={d}
-                                    className={`p-2 rounded-md border ${
-                                      isDupExisting
-                                        ? 'border-red-300 bg-red-50/40'
-                                        : chosen.length > 0
-                                        ? 'border-[#0B2545]/30 bg-[#0B2545]/[0.02]'
-                                        : 'border-slate-200 bg-slate-50/50'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-[11px] font-mono font-semibold text-[#0B2545]">
-                                          {formatDateDDMMYYYY(d)}
-                                        </span>
-                                        {daySheetByDate.get(d)?.ipmApplicationNo && (
-                                          <span className="px-1.5 py-0.5 rounded bg-[#FEF9C3] border border-[#EAB308]/40 font-mono text-[10px] font-semibold text-amber-900">
-                                            App No. {daySheetByDate.get(d)!.ipmApplicationNo}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                                        {chosen.length} / 6
-                                      </span>
-                                    </div>
-                                    <div className="flex flex-wrap gap-1">
-                                      {(row.shiftMode === 'MORNING'
-                                        ? MORNING_PERIODS
-                                        : REGULAR_PERIODS
-                                      ).map((p) => {
-                                        const active = chosen.includes(p);
-                                        return (
-                                          <button
-                                            key={p}
-                                            type="button"
-                                            onClick={() => toggleDatePeriod(row.uid, d, p)}
-                                            className={`px-2 py-1 rounded border text-[10px] font-mono transition-colors ${
-                                              active
-                                                ? 'bg-[#0B2545] border-[#0B2545] text-white'
-                                                : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
-                                            }`}
-                                          >
-                                            {PERIOD_LABELS[p]}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                              })}
+                            <div
+                              className={`p-2.5 rounded-md border flex flex-wrap items-center justify-between gap-2 ${
+                                isDupExisting
+                                  ? 'border-red-300 bg-red-50/40'
+                                  : 'border-slate-200 bg-slate-50/50'
+                              }`}
+                            >
+                              <div className="flex flex-wrap gap-1.5">
+                                {(row.shiftMode === 'MORNING'
+                                  ? MORNING_PERIODS
+                                  : REGULAR_PERIODS
+                                ).map((p) => {
+                                  const active = row.periods.includes(p);
+                                  return (
+                                    <button
+                                      key={p}
+                                      type="button"
+                                      title={PERIOD_RANGE_LABELS[p] ?? p}
+                                      onClick={() => togglePeriod(row.uid, p)}
+                                      className={`px-2.5 py-1 rounded border text-[11px] font-mono transition-colors ${
+                                        active
+                                          ? 'bg-[#0B2545] border-[#0B2545] text-white'
+                                          : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                                      }`}
+                                    >
+                                      {PERIOD_LABELS[p]}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                                {row.periods.length} / 6 periods
+                              </span>
                             </div>
                           </div>
 
@@ -1190,13 +1040,6 @@ export function JoinFormView({
                 Member{validation.memberCount === 1 ? '' : 's'}
               </span>
               <span className="text-slate-300">·</span>
-              <span>
-                <strong className="font-mono text-[#0B2545]">
-                  {validation.totalStudentDays}
-                </strong>{' '}
-                Total Student-Days
-              </span>
-              <span className="text-slate-300">·</span>
               <span className={validation.flaggedBelow75Rows > 0 ? 'text-amber-800' : ''}>
                 <strong className="font-mono">{validation.flaggedBelow75Rows}</strong> Flagged
                 &lt;75%
@@ -1211,13 +1054,13 @@ export function JoinFormView({
             <button
               type="submit"
               form="team-join-form"
-              disabled={submitting || validation.totalErrors > 0 || validation.totalStudentDays === 0}
+              disabled={submitting || validation.totalErrors > 0}
               className="px-5 py-2.5 rounded-md bg-[#0B2545] hover:bg-[#133660] disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
             >
               {submitting
-                ? `Submitting ${validation.totalStudentDays} row(s)...`
-                : `Submit Team Details (${validation.totalStudentDays} row${
-                    validation.totalStudentDays === 1 ? '' : 's'
+                ? `Submitting ${validation.memberCount} row(s)...`
+                : `Submit Team Details (${validation.memberCount} row${
+                    validation.memberCount === 1 ? '' : 's'
                   })`}
             </button>
           </div>

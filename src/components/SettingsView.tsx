@@ -344,7 +344,7 @@ export function SettingsView() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse text-xs [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                 <th className="py-2.5 px-4">Email</th>
@@ -353,7 +353,7 @@ export function SettingsView() {
                 <th className="py-2.5 px-4">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-200">
               {users.map((u) => (
                 <tr key={u.email}>
                   <td className="py-2.5 px-4 font-mono text-slate-800">{u.email}</td>

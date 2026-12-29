@@ -157,7 +157,6 @@ async function startServer() {
           regNo: claimEntries.regNo,
           studentName: claimEntries.studentName,
           className: claimEntries.className,
-          roleInEvent: claimEntries.roleInEvent,
           claimDate: claimEntries.claimDate,
           periods: claimEntries.periods,
           entryStatus: claimEntries.entryStatus,
@@ -179,7 +178,6 @@ async function startServer() {
         eventName: batch.eventName,
         clubName: club?.name ?? 'DoC Club',
         clubCode: club?.code ?? 'DOC',
-        activityType: batch.activityType,
         purpose: batch.purpose,
         eventStartDate: batch.eventStartDate,
         eventEndDate: batch.eventEndDate,
@@ -236,6 +234,7 @@ async function startServer() {
         .from(claimEntries)
         .where(eq(claimEntries.batchId, batch.id));
 
+      await syncBatchDaySheets(batch.id);
       const sheetRows = await db
         .select({
           claimDate: batchDaySheets.claimDate,
@@ -246,6 +245,28 @@ async function startServer() {
         .where(eq(batchDaySheets.batchId, batch.id))
         .orderBy(asc(batchDaySheets.claimDate));
 
+      const requestedSheetCode =
+        typeof req.query.sheet === 'string' && req.query.sheet.trim().length > 0
+          ? req.query.sheet.trim()
+          : null;
+      const targetSheet = requestedSheetCode
+        ? sheetRows.find((s) => s.sheetCode.toLowerCase() === requestedSheetCode.toLowerCase())
+        : sheetRows[0];
+
+      if (requestedSheetCode && !targetSheet) {
+        res.status(400).json({
+          error: `Claim sheet "${requestedSheetCode}" does not belong to this batch.`,
+          code: 'INVALID_DATE',
+        });
+        return;
+      }
+
+      const resolvedSheet = targetSheet ?? {
+        claimDate: batch.eventStartDate,
+        sheetCode: `${batch.batchCode}-D1`,
+        ipmApplicationNo: batch.ipmApplicationNo,
+      };
+
       const uniqueStudents = new Set(existingRows.map((r) => r.regNo)).size;
       const editableStatus = batch.status === 'DRAFT' || batch.status === 'CHANGES_REQUESTED_PRE';
 
@@ -254,15 +275,20 @@ async function startServer() {
         batchCode: batch.batchCode,
         eventName: batch.eventName,
         clubName: club?.name ?? 'DoC Club',
-        activityType: batch.activityType,
-        eventStartDate: batch.eventStartDate,
-        eventEndDate: batch.eventEndDate,
-        allowedDates: enumerateDates(batch.eventStartDate, batch.eventEndDate),
-        daySheets: sheetRows,
+        eventStartDate: resolvedSheet.claimDate,
+        eventEndDate: resolvedSheet.claimDate,
+        claimDate: resolvedSheet.claimDate,
+        sheetCode: resolvedSheet.sheetCode,
+        ipmApplicationNo: resolvedSheet.ipmApplicationNo,
+        targetSheet: resolvedSheet,
+        allowedDates: [resolvedSheet.claimDate],
+        daySheets: [resolvedSheet],
         inviteOpen: batch.inviteOpen && editableStatus,
         status: batch.status,
         submittedCount: uniqueStudents,
-        existingKeys: existingRows.map((r) => `${r.regNo}|${r.claimDate}`),
+        existingKeys: existingRows
+          .filter((r) => r.claimDate === resolvedSheet.claimDate)
+          .map((r) => `${r.regNo}|${r.claimDate}`),
       });
     } catch (error) {
       handleRouteError(res, error, 'Failed to load invite details');
@@ -317,14 +343,38 @@ async function startServer() {
         return;
       }
 
-      const allowedDates = new Set(enumerateDates(batch.eventStartDate, batch.eventEndDate));
+      // Always resolve target claim sheet strictly on the server; ignore any client-submitted claimDate
+      await syncBatchDaySheets(batch.id);
+      const sheetRows = await db
+        .select()
+        .from(batchDaySheets)
+        .where(eq(batchDaySheets.batchId, batch.id))
+        .orderBy(asc(batchDaySheets.claimDate));
+
+      const explicitSheetCode =
+        (parsed.data.sheetCode && parsed.data.sheetCode.trim()) ||
+        (typeof req.query.sheet === 'string' && req.query.sheet.trim()) ||
+        null;
+
+      const targetSheet = explicitSheetCode
+        ? sheetRows.find((s) => s.sheetCode.toLowerCase() === explicitSheetCode.toLowerCase())
+        : sheetRows[0];
+
+      if (explicitSheetCode && !targetSheet) {
+        res.status(400).json({
+          error: `Claim sheet "${explicitSheetCode}" does not belong to this batch.`,
+          code: 'INVALID_DATE',
+        });
+        return;
+      }
+
+      const lockedClaimDate = targetSheet?.claimDate ?? batch.eventStartDate;
+
       type FlattenedRow = {
         rowIndex: number;
         regNo: string;
         studentName: string;
-        studentEmail: string | null;
         className: string;
-        roleInEvent: string;
         claimDate: string;
         periods: string[];
         attendanceWithoutClaims: number;
@@ -342,61 +392,46 @@ async function startServer() {
 
       parsed.data.entries.forEach((member, rowIndex) => {
         const normalizedRegNo = member.regNo.trim();
-        const normalizedStudentEmail =
-          member.studentEmail && member.studentEmail.trim().length > 0
-            ? member.studentEmail.trim().toLowerCase()
-            : null;
         const normalizedName = toTitleCase(member.studentName);
         const normalizedClass = normalizeClassCode(member.className);
-        const seenDatesForMember = new Set<string>();
+        const memberPeriods =
+          member.periods && member.periods.length > 0
+            ? member.periods
+            : member.dateSelections?.[0]?.periods ?? [];
 
-        for (const sel of member.dateSelections) {
-          if (!allowedDates.has(sel.claimDate)) {
-            payloadConflicts.push({
-              rowIndex,
-              regNo: normalizedRegNo,
-              claimDate: sel.claimDate,
-              reason: `Date ${sel.claimDate} is outside the event range (${batch.eventStartDate} to ${batch.eventEndDate}).`,
-            });
-            continue;
-          }
-          if (seenDatesForMember.has(sel.claimDate)) {
-            payloadConflicts.push({
-              rowIndex,
-              regNo: normalizedRegNo,
-              claimDate: sel.claimDate,
-              reason: `Duplicate date ${sel.claimDate} selected inside Row ${rowIndex + 1}.`,
-            });
-            continue;
-          }
-          seenDatesForMember.add(sel.claimDate);
-
-          const key = `${normalizedRegNo}|${sel.claimDate}`;
-          if (payloadSeen.has(key)) {
-            const prevIdx = payloadSeen.get(key)!;
-            payloadConflicts.push({
-              rowIndex,
-              regNo: normalizedRegNo,
-              claimDate: sel.claimDate,
-              reason: `Duplicate (${normalizedRegNo}, ${sel.claimDate}) in submission — also entered in Row ${prevIdx + 1}.`,
-            });
-            continue;
-          }
-          payloadSeen.set(key, rowIndex);
-
-          flattened.push({
+        if (memberPeriods.length === 0) {
+          payloadConflicts.push({
             rowIndex,
             regNo: normalizedRegNo,
-            studentName: normalizedName,
-            studentEmail: normalizedStudentEmail,
-            className: normalizedClass,
-            roleInEvent: member.roleInEvent,
-            claimDate: sel.claimDate,
-            periods: sel.periods,
-            attendanceWithoutClaims: member.attendanceWithoutClaims,
-            attendanceWithClaims: member.attendanceWithClaims,
+            claimDate: lockedClaimDate,
+            reason: 'Select at least 1 period.',
           });
+          return;
         }
+
+        const key = `${normalizedRegNo}|${lockedClaimDate}`;
+        if (payloadSeen.has(key)) {
+          const prevIdx = payloadSeen.get(key)!;
+          payloadConflicts.push({
+            rowIndex,
+            regNo: normalizedRegNo,
+            claimDate: lockedClaimDate,
+            reason: `Duplicate Reg No ${normalizedRegNo} in submission — also entered in Row ${prevIdx + 1}.`,
+          });
+          return;
+        }
+        payloadSeen.set(key, rowIndex);
+
+        flattened.push({
+          rowIndex,
+          regNo: normalizedRegNo,
+          studentName: normalizedName,
+          className: normalizedClass,
+          claimDate: lockedClaimDate,
+          periods: memberPeriods,
+          attendanceWithoutClaims: member.attendanceWithoutClaims,
+          attendanceWithClaims: member.attendanceWithClaims,
+        });
       });
 
       if (payloadConflicts.length > 0) {
@@ -411,7 +446,7 @@ async function startServer() {
 
       if (flattened.length === 0) {
         res.status(400).json({
-          error: 'No student-date rows to submit. Select at least one date and period.',
+          error: 'No student rows to submit. Select at least one period.',
           code: 'EMPTY_SUBMISSION',
         });
         return;
@@ -449,12 +484,10 @@ async function startServer() {
               batchId: batch.id,
               regNo: row.regNo,
               studentName: row.studentName,
-              studentEmail: row.studentEmail,
               // Always sourced from authenticated @christuniversity.in identity, never from client body
               submittedByEmail: user.email.trim().toLowerCase(),
               className: row.className,
-              roleInEvent: row.roleInEvent,
-              claimDate: row.claimDate,
+              claimDate: lockedClaimDate,
               periods: row.periods,
               attendanceWithoutClaims: row.attendanceWithoutClaims.toFixed(2),
               attendanceWithClaims: row.attendanceWithClaims.toFixed(2),
@@ -556,7 +589,7 @@ async function startServer() {
   app.post(
     '/api/clubs',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const parsed = z
@@ -593,7 +626,7 @@ async function startServer() {
   app.patch(
     '/api/clubs/:id',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const parsed = z
@@ -628,7 +661,7 @@ async function startServer() {
   app.get(
     '/api/users-roles',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (_req, res) => {
       try {
         const rows = await db.select().from(usersRoles).orderBy(asc(usersRoles.email));
@@ -642,7 +675,7 @@ async function startServer() {
   app.post(
     '/api/users-roles',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const parsed = z
@@ -697,7 +730,7 @@ async function startServer() {
   app.post(
     '/api/club-faculty-map',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const parsed = z
@@ -768,7 +801,7 @@ async function startServer() {
   app.delete(
     '/api/club-faculty-map/:id',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         await db
@@ -833,10 +866,7 @@ async function startServer() {
           return;
         }
 
-        const sortedDaySheets = [...parsed.data.daySheets].sort((a, b) =>
-          a.claimDate.localeCompare(b.claimDate)
-        );
-        const requestedIpms = sortedDaySheets.map((ds) => ds.ipmApplicationNo);
+        const { claimDate, ipmApplicationNo } = parsed.data;
 
         // Check global uniqueness across BOTH batch_day_sheets and claim_batches
         const existingSheetCollisions = await db
@@ -846,7 +876,8 @@ async function startServer() {
             claimDate: batchDaySheets.claimDate,
           })
           .from(batchDaySheets)
-          .where(inArray(batchDaySheets.ipmApplicationNo, requestedIpms));
+          .where(eq(batchDaySheets.ipmApplicationNo, ipmApplicationNo))
+          .limit(1);
         if (existingSheetCollisions.length > 0) {
           const hit = existingSheetCollisions[0];
           res.status(409).json({
@@ -863,7 +894,8 @@ async function startServer() {
             eventName: claimBatches.eventName,
           })
           .from(claimBatches)
-          .where(inArray(claimBatches.ipmApplicationNo, requestedIpms));
+          .where(eq(claimBatches.ipmApplicationNo, ipmApplicationNo))
+          .limit(1);
         if (existingBatchCollisions.length > 0) {
           const hit = existingBatchCollisions[0];
           res.status(409).json({
@@ -875,24 +907,20 @@ async function startServer() {
 
         const batchCode = await generateBatchCode();
         const inviteToken = crypto.randomBytes(10).toString('hex');
-        const singleDayIpm =
-          sortedDaySheets.length === 1 ? sortedDaySheets[0].ipmApplicationNo : null;
 
-        // Single atomic PostgreSQL transaction: insert claim_batches + pre-create all batch_day_sheets + audit log
+        // Single atomic PostgreSQL transaction: insert claim_batches + exactly 1 batch_day_sheets row + audit log
         const created = await db.transaction(async (tx) => {
           const [batchRow] = await tx
             .insert(claimBatches)
             .values({
               batchCode,
-              ipmApplicationNo: singleDayIpm,
+              ipmApplicationNo,
               clubId: club.id,
               eventName: parsed.data.eventName,
-              activityType: parsed.data.activityType,
               purpose: parsed.data.purpose,
-              additionalDetails: parsed.data.additionalDetails || null,
-              eventStartDate: parsed.data.eventStartDate,
-              eventEndDate: parsed.data.eventEndDate,
-              postDeadlineAt: new Date(computePostDeadlineIso(parsed.data.eventEndDate)),
+              eventStartDate: claimDate,
+              eventEndDate: claimDate,
+              postDeadlineAt: new Date(computePostDeadlineIso(claimDate)),
               inviteToken,
               inviteOpen: true,
               status: 'DRAFT',
@@ -900,18 +928,12 @@ async function startServer() {
             })
             .returning();
 
-          await tx.insert(batchDaySheets).values(
-            sortedDaySheets.map((ds, idx) => ({
-              batchId: batchRow.id,
-              claimDate: ds.claimDate,
-              sheetCode: `${batchCode}-D${idx + 1}`,
-              ipmApplicationNo: ds.ipmApplicationNo,
-            }))
-          );
-
-          const ipmSummary = sortedDaySheets
-            .map((ds, idx) => `${batchCode}-D${idx + 1} (${formatDateDDMMYYYY(ds.claimDate)}): ${ds.ipmApplicationNo}`)
-            .join(', ');
+          await tx.insert(batchDaySheets).values({
+            batchId: batchRow.id,
+            claimDate,
+            sheetCode: `${batchCode}-D1`,
+            ipmApplicationNo,
+          });
 
           await tx.insert(approvalAuditLogs).values({
             batchId: batchRow.id,
@@ -920,7 +942,7 @@ async function startServer() {
             action: 'CREATE_BATCH',
             fromStatus: null,
             toStatus: 'DRAFT',
-            comment: `Created batch for ${batchRow.eventName} with pre-assigned Yellow Form Application Nos. [${ipmSummary}].`,
+            comment: `Created single-date claim sheet ${batchCode}-D1 (${formatDateDDMMYYYY(claimDate)}) for ${batchRow.eventName} with Yellow Form Application No. ${ipmApplicationNo}.`,
           });
 
           return batchRow;
@@ -983,7 +1005,6 @@ async function startServer() {
           inviteOpen: z.boolean().optional(),
           ipmApplicationNo: z.string().trim().optional().nullable(),
           purpose: z.string().trim().min(5).max(500).optional(),
-          additionalDetails: z.string().trim().max(1000).optional().nullable(),
           eventStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
           eventEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
           daySheets: z
@@ -1180,9 +1201,6 @@ async function startServer() {
       }
 
       if (parsed.data.purpose !== undefined) updates.purpose = parsed.data.purpose;
-      if (parsed.data.additionalDetails !== undefined) {
-        updates.additionalDetails = parsed.data.additionalDetails;
-      }
 
       if (parsed.data.ipmApplicationNo !== undefined && parsed.data.ipmApplicationNo !== null) {
         const cleaned = parsed.data.ipmApplicationNo.trim();
@@ -1253,10 +1271,7 @@ async function startServer() {
         res.status(404).json({ error: 'Batch not found.' });
         return;
       }
-      const allowed =
-        (user.role === 'CLUB_LEAD' && user.clubId === batch.clubId) ||
-        user.role === 'ASSOCIATE_HOD' ||
-        user.role === 'DOC_OFFICE_ADMIN';
+      const allowed = user.role === 'CLUB_LEAD' && user.clubId === batch.clubId;
       if (!allowed) {
         res.status(403).json({ error: 'Only the Club Lead can add roster rows.' });
         return;
@@ -1303,9 +1318,8 @@ async function startServer() {
           batchId: batch.id,
           regNo: parsed.data.regNo,
           studentName: toTitleCase(parsed.data.studentName),
-          studentEmail: parsed.data.studentEmail ? parsed.data.studentEmail.toLowerCase() : null,
+          submittedByEmail: user.email.trim().toLowerCase(),
           className: normalizeClassCode(parsed.data.className),
-          roleInEvent: parsed.data.roleInEvent,
           claimDate: parsed.data.claimDate,
           periods: parsed.data.periods,
           attendanceWithoutClaims: parsed.data.attendanceWithoutClaims.toFixed(2),
@@ -1382,7 +1396,7 @@ async function startServer() {
           comment: `Excluded ${entry.regNo} (${entry.claimDate}): ${updates.exclusionReason}`,
         });
       } else if (parsed.data.action === 'TOGGLE_ATTENDANCE') {
-        if (!isLead && user.role !== 'ASSOCIATE_HOD') {
+        if (!isLead) {
           res.status(403).json({ error: 'Only the Club Lead can mark daily attendance.' });
           return;
         }
@@ -1429,10 +1443,7 @@ async function startServer() {
         res.status(404).json({ error: 'Batch not found.' });
         return;
       }
-      const allowed =
-        (user.role === 'CLUB_LEAD' && user.clubId === batch.clubId) ||
-        user.role === 'ASSOCIATE_HOD' ||
-        user.role === 'DOC_OFFICE_ADMIN';
+      const allowed = user.role === 'CLUB_LEAD' && user.clubId === batch.clubId;
       if (!allowed) {
         res.status(403).json({ error: 'Not authorized to remove rows.' });
         return;
@@ -1462,11 +1473,7 @@ async function startServer() {
         res.status(404).json({ error: 'Batch not found.' });
         return;
       }
-      if (
-        !(user.role === 'CLUB_LEAD' && user.clubId === batch.clubId) &&
-        user.role !== 'ASSOCIATE_HOD' &&
-        user.role !== 'DOC_OFFICE_ADMIN'
-      ) {
+      if (!(user.role === 'CLUB_LEAD' && user.clubId === batch.clubId)) {
         res.status(403).json({ error: 'Only the Club Lead can import rosters.' });
         return;
       }
@@ -1476,8 +1483,65 @@ async function startServer() {
       }
 
       const dryRun = req.query.commit !== 'true';
-      const rawRows: Record<string, string>[] = [];
+      const rawRows: { rowNumber: number; data: Record<string, string>; periodTokens: string[] }[] = [];
       const ext = path.extname(req.file.originalname || '').toLowerCase();
+
+      const periodCanonicalMap = new Map<string, string>(
+        ALL_PERIODS.map((p) => [p.toLowerCase().replace(/[^a-z0-9]/g, ''), p])
+      );
+      const normalizePeriodToken = (raw: string): string => {
+        const cleaned = raw.trim();
+        if (!cleaned) return '';
+        const key = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (periodCanonicalMap.has(key)) return periodCanonicalMap.get(key)!;
+        // Handle shorthand like "9:45AM" / "9_45am" / "7AM" / "12PM"
+        const withPrefix = key.startsWith('period') ? key : `period${key}`;
+        if (periodCanonicalMap.has(withPrefix)) return periodCanonicalMap.get(withPrefix)!;
+        return cleaned;
+      };
+
+      const parsePct = (raw: string): number => {
+        const cleaned = String(raw ?? '')
+          .replace(/%/g, '')
+          .replace(/,/g, '')
+          .trim();
+        if (!cleaned) return Number.NaN;
+        return Number(cleaned);
+      };
+
+      const extractExcelCellString = (cell: ExcelJS.Cell): string => {
+        let v: unknown = cell.value;
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'object') {
+          if (v instanceof Date) {
+            return parseDateFlexible(v) ?? '';
+          }
+          const obj = v as {
+            result?: unknown;
+            richText?: { text: string }[];
+            text?: unknown;
+          };
+          if ('result' in obj && obj.result !== undefined) {
+            v = obj.result;
+          } else if (Array.isArray(obj.richText)) {
+            return obj.richText.map((part) => part.text).join('').trim();
+          } else if ('text' in obj && typeof obj.text === 'string') {
+            return obj.text.trim();
+          }
+        }
+        if (v instanceof Date) {
+          return parseDateFlexible(v) ?? '';
+        }
+        if (typeof v === 'number') {
+          const fmt = String(cell.numFmt ?? '');
+          if (fmt.includes('%')) {
+            return String(Number((v * 100).toFixed(2)));
+          }
+          return String(v);
+        }
+        const text = typeof cell.text === 'string' ? cell.text.trim() : '';
+        return text || String(v ?? '').trim();
+      };
 
       if (ext === '.xlsx') {
         const wb = new ExcelJS.Workbook();
@@ -1485,21 +1549,102 @@ async function startServer() {
         await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
         const ws = wb.worksheets[0];
         if (!ws) throw new Error('Worksheet is empty.');
+
+        // Auto-detect header row (handles Row 1 headers OR Row 2 headers under a merged title banner)
+        let headerRowNumber = 1;
+        const maxScan = Math.min(10, ws.rowCount || 10);
+        for (let r = 1; r <= maxScan; r++) {
+          const row = ws.getRow(r);
+          let foundReg = false;
+          row.eachCell({ includeEmpty: false }, (cell) => {
+            const norm = extractExcelCellString(cell)
+              .toLowerCase()
+              .replace(/[^a-z0-9]/g, '');
+            if (
+              norm === 'regno' ||
+              norm === 'registerno' ||
+              norm === 'registernumber'
+            ) {
+              foundReg = true;
+            }
+          });
+          if (foundReg) {
+            headerRowNumber = r;
+            break;
+          }
+        }
+
+        const headerRow = ws.getRow(headerRowNumber);
+        const maxCol = Math.max(headerRow.cellCount, ws.columnCount || 0, 13);
         const headers: string[] = [];
-        ws.getRow(1).eachCell((cell, colNumber) => {
-          headers[colNumber] = String(cell.value ?? '').trim();
-        });
+        for (let c = 1; c <= maxCol; c++) {
+          headers[c] = extractExcelCellString(headerRow.getCell(c));
+        }
+
+        // Detect merged/multi-column period range (e.g. F2:K2 in DoC Excel Format)
+        const periodCols: number[] = [];
+        for (let c = 1; c <= maxCol; c++) {
+          const norm = (headers[c] ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (
+            norm.includes('period') ||
+            norm.includes('absenthour') ||
+            norm === 'hours' ||
+            norm.includes('writeabsenthour')
+          ) {
+            periodCols.push(c);
+          }
+        }
+        // If a single header spans merged columns with blank adjacent headers before Without %, include them
+        if (periodCols.length === 1) {
+          const startCol = periodCols[0];
+          const firstHeaderText = headers[startCol];
+          for (let c = startCol + 1; c <= maxCol; c++) {
+            const hNorm = (headers[c] ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            if (headers[c] === firstHeaderText || hNorm === '') {
+              periodCols.push(c);
+            } else {
+              break;
+            }
+          }
+        }
+        const periodColSet = new Set(periodCols);
+
         ws.eachRow((row, rowNumber) => {
-          if (rowNumber === 1) return;
+          if (rowNumber <= headerRowNumber) return;
           const obj: Record<string, string> = {};
+          const periodTokens: string[] = [];
           let nonEmpty = false;
-          headers.forEach((h, colIdx) => {
-            if (!h) return;
-            const val = row.getCell(colIdx).text?.trim() ?? '';
+          for (let c = 1; c <= maxCol; c++) {
+            const val = extractExcelCellString(row.getCell(c));
+            if (periodColSet.has(c)) {
+              if (val) {
+                nonEmpty = true;
+                for (const tok of val.split(/[|,;\s]+/)) {
+                  const normTok = normalizePeriodToken(tok);
+                  if (normTok) periodTokens.push(normTok);
+                }
+              }
+              continue;
+            }
+            const h = headers[c];
+            if (!h) continue;
             if (val) nonEmpty = true;
             obj[h] = val;
-          });
-          if (nonEmpty) rawRows.push(obj);
+          }
+          if (nonEmpty) {
+            // Skip pure header/instruction/serial-only rows with no regNo and no name
+            const hasReg = Object.keys(obj).some((k) => {
+              const kn = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+              return ['regno', 'registerno', 'registernumber', 'reg'].includes(kn) && obj[k];
+            });
+            const hasName = Object.keys(obj).some((k) => {
+              const kn = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+              return ['studentname', 'name'].includes(kn) && obj[k];
+            });
+            if (hasReg || hasName) {
+              rawRows.push({ rowNumber, data: obj, periodTokens });
+            }
+          }
         });
       } else {
         const csvText = req.file.buffer.toString('utf8');
@@ -1507,7 +1652,9 @@ async function startServer() {
           header: true,
           skipEmptyLines: true,
         });
-        for (const r of parsed.data) rawRows.push(r);
+        parsed.data.forEach((r, idx) => {
+          rawRows.push({ rowNumber: idx + 2, data: r, periodTokens: [] });
+        });
       }
 
       const pick = (row: Record<string, string>, keys: string[]): string => {
@@ -1522,28 +1669,46 @@ async function startServer() {
       const errors: { rowNumber: number; regNo: string; message: string }[] = [];
       const isPostStage = batch.status === 'PRE_APPROVED' || batch.status === 'CHANGES_REQUESTED_POST';
 
-      rawRows.forEach((r, idx) => {
-        const rowNumber = idx + 2;
+      rawRows.forEach(({ rowNumber, data: r, periodTokens }) => {
         const regNo = pick(r, ['regno', 'registerno', 'registernumber', 'reg']);
         const studentName = pick(r, ['studentname', 'name']);
-        const studentEmail = pick(r, ['studentemail', 'email']);
         const className = normalizeClassCode(pick(r, ['classname', 'class']));
-        const roleInEvent = pick(r, ['roleinevent', 'role']) || 'Volunteer';
         const rawDate = pick(r, ['date', 'claimdate']);
         const claimDate = parseDateFlexible(rawDate);
-        const periods = pick(r, ['periods', 'absenthours', 'hours'])
-          .split(/[|,;\s]+/)
-          .map((p) => p.trim())
-          .filter(Boolean);
-        const withoutPct = Number(
-          pick(r, ['currentpercentagewithoutclaims', 'attendancewithoutclaims', 'withoutclaims', 'attendancewithout'])
+        const periods =
+          periodTokens.length > 0
+            ? Array.from(new Set(periodTokens))
+            : pick(r, ['periods', 'absenthours', 'hours'])
+                .split(/[|,;\s]+/)
+                .map(normalizePeriodToken)
+                .filter(Boolean);
+        const withoutPct = parsePct(
+          pick(r, [
+            'currentpercentagewithoutclaims',
+            'attendancewithoutclaims',
+            'withoutclaims',
+            'attendancewithout',
+            'withoutpct',
+            'without',
+            'currentpercentage',
+          ])
         );
-        const withPct = Number(
-          pick(r, ['attendancewithclaims', 'withclaims', 'attendancewith'])
+        const withPct = parsePct(
+          pick(r, [
+            'attendancewithclaims',
+            'withclaims',
+            'attendancewith',
+            'withpct',
+            'with',
+          ])
         );
 
         if (!claimDate) {
-          errors.push({ rowNumber, regNo, message: `Invalid date "${rawDate}". Use DD.MM.YYYY or YYYY-MM-DD.` });
+          errors.push({
+            rowNumber,
+            regNo,
+            message: `Invalid date "${rawDate}". Use DD.MM.YYYY, DD/MM/YY, or YYYY-MM-DD.`,
+          });
           return;
         }
         if (claimDate < batch.eventStartDate || claimDate > batch.eventEndDate) {
@@ -1558,9 +1723,7 @@ async function startServer() {
         const validated = entryInputSchema.safeParse({
           regNo,
           studentName,
-          studentEmail: studentEmail || null,
           className,
-          roleInEvent,
           claimDate,
           periods,
           attendanceWithoutClaims: withoutPct,
@@ -1579,9 +1742,8 @@ async function startServer() {
           batchId: batch.id,
           regNo: validated.data.regNo,
           studentName: toTitleCase(validated.data.studentName),
-          studentEmail: validated.data.studentEmail || null,
+          submittedByEmail: user.email.trim().toLowerCase(),
           className: normalizeClassCode(validated.data.className),
-          roleInEvent: validated.data.roleInEvent,
           claimDate: validated.data.claimDate,
           periods: validated.data.periods,
           attendanceWithoutClaims: validated.data.attendanceWithoutClaims.toFixed(2),
@@ -1680,7 +1842,7 @@ async function startServer() {
       const baseUrl = getBaseUrl(req);
 
       if (action === 'SUBMIT_PRE') {
-        if (!isClubLead && user.role !== 'ASSOCIATE_HOD' && user.role !== 'DOC_OFFICE_ADMIN') {
+        if (!isClubLead) {
           res.status(403).json({ error: 'Only the Club Lead can submit for Pre-Approval.' });
           return;
         }
@@ -1876,7 +2038,7 @@ async function startServer() {
           comment,
         });
       } else if (action === 'SUBMIT_POST') {
-        if (!isClubLead && user.role !== 'ASSOCIATE_HOD' && user.role !== 'DOC_OFFICE_ADMIN') {
+        if (!isClubLead) {
           res.status(403).json({ error: 'Only the Club Lead can submit post-event verification.' });
           return;
         }
@@ -2038,7 +2200,7 @@ async function startServer() {
           rosterHash: finalHash,
         });
       } else if (action === 'REQUEST_LATE_OVERRIDE') {
-        if (!isClubLead && user.role !== 'DOC_OFFICE_ADMIN') {
+        if (!isClubLead) {
           res.status(403).json({ error: 'Only the Club Lead can request a late override.' });
           return;
         }
@@ -2087,7 +2249,7 @@ async function startServer() {
           comment: reason,
         });
       } else if (action === 'MARK_KP_ENTERED') {
-        if (user.role !== 'DOC_OFFICE_ADMIN' && user.role !== 'ASSOCIATE_HOD') {
+        if (user.role !== 'DOC_OFFICE_ADMIN') {
           res.status(403).json({ error: 'Only DoC Office Admin can mark a batch as Entered in KP.' });
           return;
         }
@@ -2123,12 +2285,12 @@ async function startServer() {
         );
         const recipientSet = new Set<string>();
         for (const e of activeRows) {
-          if (e.studentEmail && e.studentEmail.trim()) {
-            recipientSet.add(e.studentEmail.trim().toLowerCase());
-          }
           if (e.submittedByEmail && e.submittedByEmail.trim()) {
             recipientSet.add(e.submittedByEmail.trim().toLowerCase());
           }
+        }
+        if (recipientSet.size === 0 && batchRow.submittedByEmail?.trim()) {
+          recipientSet.add(batchRow.submittedByEmail.trim().toLowerCase());
         }
         await sendPortalEmail({
           batchId: batchRow.id,
@@ -2144,6 +2306,164 @@ async function startServer() {
     }
   });
 
+  // --- EVENT / CLUB LEAD CLAIM SHEET DATE EDIT ---
+  app.patch('/api/batches/:id/claim-date', requireAuth, async (req, res) => {
+    try {
+      const user = req.user!;
+      const batchRow = await findBatchByIdOrCode(req.params.id);
+      if (!batchRow) {
+        res.status(404).json({ error: 'Claim sheet batch not found.' });
+        return;
+      }
+
+      if (user.role !== 'CLUB_LEAD' || user.clubId !== batchRow.clubId) {
+        res.status(403).json({
+          error: 'Only the mapped Club Lead can change the claim sheet date.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+
+      if (batchRow.status !== 'DRAFT' && batchRow.status !== 'CHANGES_REQUESTED_PRE') {
+        res.status(409).json({
+          error: `Claim sheet date is locked after submission (status: ${batchRow.status}).`,
+          code: 'DATE_LOCKED',
+        });
+        return;
+      }
+
+      const parsed = z
+        .object({
+          claimDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'),
+          sheetId: z.string().optional(),
+          sheetCode: z.string().optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid claim date.',
+          code: 'VALIDATION_ERROR',
+        });
+        return;
+      }
+
+      const newDate = parsed.data.claimDate;
+      await syncBatchDaySheets(batchRow.id);
+
+      const txResult = await db.transaction(async (tx) => {
+        const allSheets = await tx
+          .select()
+          .from(batchDaySheets)
+          .where(eq(batchDaySheets.batchId, batchRow.id))
+          .orderBy(asc(batchDaySheets.claimDate));
+
+        const targetSheet = parsed.data.sheetId
+          ? allSheets.find((s) => s.id === parsed.data.sheetId)
+          : parsed.data.sheetCode
+          ? allSheets.find(
+              (s) => s.sheetCode.toLowerCase() === parsed.data.sheetCode!.trim().toLowerCase()
+            )
+          : allSheets[0];
+
+        if (!targetSheet) {
+          return { ok: false as const, status: 404, code: 'NOT_FOUND', error: 'Daily claim sheet not found.' };
+        }
+
+        const oldDate = targetSheet.claimDate;
+        if (oldDate === newDate) {
+          return { ok: true as const, changed: false, oldDate, newDate, sheetCode: targetSheet.sheetCode };
+        }
+
+        const sheetDateConflict = allSheets.find(
+          (s) => s.id !== targetSheet.id && s.claimDate === newDate
+        );
+        if (sheetDateConflict) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'DUPLICATE_SHEET_DATE',
+            error: `Date ${formatDateDDMMYYYY(newDate)} is already assigned to ${sheetDateConflict.sheetCode} in this batch.`,
+          };
+        }
+
+        const entriesOnOldDate = await tx
+          .select({ id: claimEntries.id, regNo: claimEntries.regNo })
+          .from(claimEntries)
+          .where(and(eq(claimEntries.batchId, batchRow.id), eq(claimEntries.claimDate, oldDate)));
+
+        const entriesOnNewDate = await tx
+          .select({ regNo: claimEntries.regNo })
+          .from(claimEntries)
+          .where(and(eq(claimEntries.batchId, batchRow.id), eq(claimEntries.claimDate, newDate)));
+
+        const occupiedRegNos = new Set(entriesOnNewDate.map((e) => e.regNo));
+        const colliding = entriesOnOldDate.find((e) => occupiedRegNos.has(e.regNo));
+        if (colliding) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'DUPLICATE_IN_BATCH',
+            error: `Cannot move date to ${formatDateDDMMYYYY(newDate)} because Reg No ${colliding.regNo} already has an entry on that date.`,
+          };
+        }
+
+        const now = new Date();
+        await tx
+          .update(batchDaySheets)
+          .set({ claimDate: newDate, updatedAt: now })
+          .where(eq(batchDaySheets.id, targetSheet.id));
+
+        await tx
+          .update(claimEntries)
+          .set({ claimDate: newDate, updatedAt: now })
+          .where(and(eq(claimEntries.batchId, batchRow.id), eq(claimEntries.claimDate, oldDate)));
+
+        const nextDates = allSheets
+          .map((s) => (s.id === targetSheet.id ? newDate : s.claimDate))
+          .sort();
+        const nextStart = nextDates[0];
+        const nextEnd = nextDates[nextDates.length - 1];
+
+        await tx
+          .update(claimBatches)
+          .set({
+            eventStartDate: nextStart,
+            eventEndDate: nextEnd,
+            postDeadlineAt: new Date(computePostDeadlineIso(nextEnd)),
+            updatedAt: now,
+          })
+          .where(eq(claimBatches.id, batchRow.id));
+
+        await tx.insert(approvalAuditLogs).values({
+          batchId: batchRow.id,
+          actorEmail: user.email,
+          actorRole: user.role,
+          action: 'UPDATE_CLAIM_DATE',
+          fromStatus: batchRow.status,
+          toStatus: batchRow.status,
+          comment: `Updated claim sheet ${targetSheet.sheetCode} date from ${formatDateDDMMYYYY(oldDate)} to ${formatDateDDMMYYYY(newDate)}. Updated ${entriesOnOldDate.length} roster row(s).`,
+        });
+
+        return { ok: true as const, changed: true, oldDate, newDate, sheetCode: targetSheet.sheetCode };
+      });
+
+      if (!txResult.ok) {
+        res.status(txResult.status).json({ error: txResult.error, code: txResult.code });
+        return;
+      }
+
+      res.json({
+        changed: txResult.changed,
+        oldDate: txResult.oldDate,
+        newDate: txResult.newDate,
+        sheetCode: txResult.sheetCode,
+        batch: await enrichBatchById(batchRow.id, true),
+      });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to update claim sheet date');
+    }
+  });
+
   // --- DAILY CLAIM SHEETS (1 DATE = 1 SHEET) ---
   app.patch('/api/batches/:id/day-sheets/:sheetId', requireAuth, async (req, res) => {
     try {
@@ -2154,11 +2474,10 @@ async function startServer() {
         return;
       }
       const canEditMeta =
-        user.role === 'ASSOCIATE_HOD' ||
         user.role === 'DOC_OFFICE_ADMIN' ||
         (user.role === 'CLUB_LEAD' && user.clubId === batchRow.clubId);
       if (!canEditMeta) {
-        res.status(403).json({ error: 'Only the mapped Club Lead, Associate HoD, or DoC Office can update a daily sheet IPM Application No.' });
+        res.status(403).json({ error: 'Only the mapped Club Lead or DoC Office Admin can update a daily sheet IPM Application No.' });
         return;
       }
 
@@ -2190,17 +2509,16 @@ async function startServer() {
 
       const isPreEditable =
         batchRow.status === 'DRAFT' || batchRow.status === 'CHANGES_REQUESTED_PRE';
-      const isOverrideRole =
-        user.role === 'ASSOCIATE_HOD' || user.role === 'DOC_OFFICE_ADMIN';
+      const isOverrideRole = user.role === 'DOC_OFFICE_ADMIN';
       const isLegacyBackfill = sheet.ipmApplicationNo === null;
 
       // Edit & lock rules:
       // - CLUB_LEAD may edit in DRAFT / CHANGES_REQUESTED_PRE (or backfill a legacy NULL sheet).
       // - After DRAFT / CHANGES_REQUESTED_PRE, assigned numbers are LOCKED from CLUB_LEAD.
-      // - ASSOCIATE_HOD / DOC_OFFICE_ADMIN may replace an assigned number past DRAFT only with a mandatory reason.
+      // - DOC_OFFICE_ADMIN may replace an assigned number past DRAFT only with a mandatory reason.
       if (!isPreEditable && !isOverrideRole && !isLegacyBackfill) {
         res.status(403).json({
-          error: `Yellow Form Application No. for ${sheet.sheetCode} (${formatDateDDMMYYYY(sheet.claimDate)}) is locked after submission. Contact Associate HoD or DoC Office to replace it.`,
+          error: `Yellow Form Application No. for ${sheet.sheetCode} (${formatDateDDMMYYYY(sheet.claimDate)}) is locked after submission. Contact the DoC Office Admin to replace it.`,
           code: 'IPM_LOCKED',
         });
         return;
@@ -2318,7 +2636,7 @@ async function startServer() {
   app.post(
     '/api/batches/:id/day-sheets/:sheetId/mark-kp',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const user = req.user!;
@@ -2415,8 +2733,10 @@ async function startServer() {
             );
           const recipientSet = new Set<string>();
           for (const e of activeRows) {
-            if (e.studentEmail?.trim()) recipientSet.add(e.studentEmail.trim().toLowerCase());
             if (e.submittedByEmail?.trim()) recipientSet.add(e.submittedByEmail.trim().toLowerCase());
+          }
+          if (recipientSet.size === 0 && batchRow.submittedByEmail?.trim()) {
+            recipientSet.add(batchRow.submittedByEmail.trim().toLowerCase());
           }
           await sendPortalEmail({
             batchId: batchRow.id,
@@ -2448,7 +2768,7 @@ async function startServer() {
   app.get(
     '/api/batches/:id/export-xlsx',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const batchRow = await findBatchByIdOrCode(req.params.id);
@@ -2550,7 +2870,7 @@ async function startServer() {
   app.get(
     '/api/batches/:id/export-all-xlsx-zip',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (req, res) => {
       try {
         const batchRow = await findBatchByIdOrCode(req.params.id);
@@ -2646,6 +2966,10 @@ async function startServer() {
         ? (rawType as PdfExportType)
         : 'gate_pass';
 
+      if (type === 'office_cover' && req.user!.role !== 'DOC_OFFICE_ADMIN') {
+        res.status(403).json({ error: 'Office cover sheet PDF is restricted to DoC Office Admin.' });
+        return;
+      }
       const isRestrictedDoc =
         type === 'office_cover' || type === 'claim_sheet' || type === 'pre_approval';
       if (
@@ -2754,7 +3078,7 @@ async function startServer() {
   app.get(
     '/api/email-logs',
     requireAuth,
-    requireRoles('DOC_OFFICE_ADMIN', 'ASSOCIATE_HOD'),
+    requireRoles('DOC_OFFICE_ADMIN'),
     async (_req, res) => {
       try {
         const rows = await db
@@ -2782,9 +3106,9 @@ async function startServer() {
             else resolve();
           });
         });
-        if (!req.user || (req.user.role !== 'DOC_OFFICE_ADMIN' && req.user.role !== 'ASSOCIATE_HOD')) {
+        if (!req.user || req.user.role !== 'DOC_OFFICE_ADMIN') {
           if (!res.headersSent) {
-            res.status(403).json({ error: 'Only Office Admin or Associate HoD can run deadline checks.' });
+            res.status(403).json({ error: 'Only DoC Office Admin can run deadline checks.' });
           }
           return;
         }

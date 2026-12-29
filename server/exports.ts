@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import type { ClaimBatch, ClaimEntry, Club, UserRoleRecord } from '../src/lib/types.ts';
-import { ACTIVITY_CATEGORY_LABELS, formatDateDDMMYYYY, toTitleCase } from '../src/lib/validation.ts';
+import { formatDateDDMMYYYY, toTitleCase } from '../src/lib/validation.ts';
 import { formatIST } from '../src/lib/utils.ts';
 
 export class MultipleDatesError extends Error {
@@ -142,7 +142,7 @@ export async function buildExcelWorkbookBuffer(params: {
   sheet.getCell('E2').value = 'Date';
   sheet.mergeCells('F2:K2');
   sheet.getCell('F2').value =
-    'Write Absent Hours in the Boxes below (Eg:Period9_45AM,Period10_45AM,Period11_45AM,Period7AM,Period8AM,Period9AM etc..)';
+    'Write Absent Hours in the Boxes below (Eg:Period9_45AM,Period10_45AM,Period11_45AM,Period3_45PM,Period7AM,Period12PM etc..)';
   sheet.getCell('L2').value = 'Current Percentage (without Claims)';
   sheet.getCell('M2').value = 'Attendance with Claims';
 
@@ -340,7 +340,7 @@ export async function buildPdfBuffer(params: {
       .fillColor(slate)
       .font('Helvetica')
       .fontSize(8.8)
-      .text(`${club?.name ?? 'DoC Club'} · ${ACTIVITY_CATEGORY_LABELS[batch.activityType] ?? batch.activityType}`, leftX, 149);
+      .text(`${club?.name ?? 'DoC Club'}`, leftX, 149);
 
     doc.font('Helvetica-Bold').fontSize(8.4).fillColor('#0F172A');
     doc.text(`Claim Sheet Date: ${formatDateDDMMYYYY(resolvedDate)}`, leftX, 168);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { ApiError, apiRequest } from './lib/api';
+import { API_TIMEOUT_MS, ApiError, apiRequest } from './lib/api';
 import {
   DEFAULT_DEV_USER_EMAIL,
   DEV_USER_EMAIL_HEADER,
@@ -42,6 +42,7 @@ export default function App() {
   const [devSwitching, setDevSwitching] = useState(false);
   const [devRoleVersion, setDevRoleVersion] = useState(0);
   const interactiveAuthRef = useRef(false);
+  const skipNextRefreshRef = useRef(false);
 
   const navigate = useCallback((nextPath: string) => {
     if (nextPath !== window.location.pathname) {
@@ -63,17 +64,56 @@ export default function App() {
       setDevEmailState(normalized);
       setDevSwitching(true);
       try {
-        const res = await apiRequest<{ user: SessionUser }>('/api/auth/me', {
-          headers: { [DEV_USER_EMAIL_HEADER]: normalized },
-          timeoutMs: AUTH_TIMEOUT_MS,
-        });
-        setUser(res.user);
+        const maxAttempts = 2;
+        let lastErr: unknown;
+        let resolvedUser: SessionUser | null = null;
+        let resolvedBatches: EnrichedBatch[] = [];
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            const res = await apiRequest<{ user: SessionUser }>('/api/auth/me', {
+              headers: { [DEV_USER_EMAIL_HEADER]: normalized },
+              timeoutMs: API_TIMEOUT_MS,
+            });
+            resolvedUser = res.user;
+            const batchRes = await apiRequest<{ batches: EnrichedBatch[] }>('/api/batches', {
+              headers: { [DEV_USER_EMAIL_HEADER]: normalized },
+              timeoutMs: API_TIMEOUT_MS,
+            });
+            resolvedBatches = batchRes.batches;
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            const isTransient =
+              err instanceof ApiError &&
+              (err.status === 408 ||
+                err.status === 500 ||
+                err.status === 502 ||
+                err.status === 503 ||
+                err.status === 504 ||
+                err.code === 'NETWORK_ERROR' ||
+                err.code === 'REQUEST_TIMEOUT' ||
+                err.code === 'DATABASE_TIMEOUT');
+            if (attempt < maxAttempts && isTransient) {
+              console.warn(
+                `[AUTH][DEV_BYPASS] Transient error (attempt ${attempt}/${maxAttempts}), retrying in 1.5s...`
+              );
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+              continue;
+            }
+            throw err;
+          }
+        }
+
+        if (lastErr || !resolvedUser) {
+          throw lastErr ?? new Error('Unable to load dev role session.');
+        }
+
+        skipNextRefreshRef.current = true;
+        setUser(resolvedUser);
+        setBatches(resolvedBatches);
         setAuthError(null);
-        const batchRes = await apiRequest<{ batches: EnrichedBatch[] }>('/api/batches', {
-          headers: { [DEV_USER_EMAIL_HEADER]: normalized },
-          timeoutMs: AUTH_TIMEOUT_MS,
-        });
-        setBatches(batchRes.batches);
         if (options?.bumpVersion) {
           setDevRoleVersion((v) => v + 1);
         }
@@ -140,7 +180,7 @@ export default function App() {
         });
         const res = await apiRequest<{ user: SessionUser }>('/api/auth/me', {
           bearerToken: idToken,
-          timeoutMs: AUTH_TIMEOUT_MS,
+          timeoutMs: API_TIMEOUT_MS,
         });
         console.info('[AUTH] 4. Backend response status (session restore)', {
           status: 200,
@@ -187,6 +227,10 @@ export default function App() {
 
   useEffect(() => {
     if (user) {
+      if (skipNextRefreshRef.current) {
+        skipNextRefreshRef.current = false;
+        return;
+      }
       void refreshBatches();
     } else {
       setBatches([]);
@@ -391,31 +435,74 @@ export default function App() {
     );
   } else if (path === '/approvals') {
     breadcrumb = ['Approvals'];
-    content = (
-      <ApprovalsQueueView
-        key={`approvals-${devRoleVersion}`}
-        user={user}
-        batches={batches}
-        onNavigate={navigate}
-      />
-    );
+    if (user.role !== 'FACULTY_COORDINATOR' && user.role !== 'ASSOCIATE_HOD') {
+      content = (
+        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center max-w-lg mx-auto">
+          <h2 className="text-base font-bold text-[#0B2545]">Approver Access Required</h2>
+          <p className="text-sm text-slate-600 mt-2">
+            Only Faculty Coordinators and the Associate HoD can access the Approvals queue.
+          </p>
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="mt-4 px-4 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] text-white text-xs font-semibold"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      );
+    } else {
+      content = (
+        <ApprovalsQueueView
+          key={`approvals-${devRoleVersion}`}
+          user={user}
+          batches={batches}
+          onNavigate={navigate}
+        />
+      );
+    }
   } else if (approvalMatch) {
     breadcrumb = ['Approvals', 'Decision Review'];
-    content = (
-      <ApprovalDecisionView
-        key={`approval-${decodeURIComponent(approvalMatch[1])}-${devRoleVersion}`}
-        batchId={decodeURIComponent(approvalMatch[1])}
-        user={user}
-        onNavigate={navigate}
-        onBatchUpdated={() => void refreshBatches()}
-      />
-    );
+    if (user.role !== 'FACULTY_COORDINATOR' && user.role !== 'ASSOCIATE_HOD') {
+      content = (
+        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center max-w-lg mx-auto">
+          <h2 className="text-base font-bold text-[#0B2545]">Approver Access Required</h2>
+          <p className="text-sm text-slate-600 mt-2">
+            Only Faculty Coordinators and the Associate HoD can review approval decisions.
+          </p>
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="mt-4 px-4 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] text-white text-xs font-semibold"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      );
+    } else {
+      content = (
+        <ApprovalDecisionView
+          key={`approval-${decodeURIComponent(approvalMatch[1])}-${devRoleVersion}`}
+          batchId={decodeURIComponent(approvalMatch[1])}
+          user={user}
+          onNavigate={navigate}
+          onBatchUpdated={() => void refreshBatches()}
+        />
+      );
+    }
   } else if (path === '/office') {
     breadcrumb = ['Office Queue'];
-    if (user.role !== 'DOC_OFFICE_ADMIN' && user.role !== 'ASSOCIATE_HOD') {
+    if (user.role !== 'DOC_OFFICE_ADMIN') {
       content = (
-        <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-slate-700">
-          Access restricted to DoC Office Admin and Associate HoD.
+        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center max-w-lg mx-auto">
+          <h2 className="text-base font-bold text-[#0B2545]">DoC Office Access Required</h2>
+          <p className="text-sm text-slate-600 mt-2">
+            The Office Queue is strictly restricted to DoC Office Admin staff.
+          </p>
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="mt-4 px-4 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] text-white text-xs font-semibold"
+          >
+            Back to Dashboard
+          </button>
         </div>
       );
     } else {
@@ -431,10 +518,19 @@ export default function App() {
     }
   } else if (path === '/office/settings') {
     breadcrumb = ['Office', 'Settings'];
-    if (user.role !== 'DOC_OFFICE_ADMIN' && user.role !== 'ASSOCIATE_HOD') {
+    if (user.role !== 'DOC_OFFICE_ADMIN') {
       content = (
-        <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-slate-700">
-          Access restricted to DoC Office Admin and Associate HoD.
+        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center max-w-lg mx-auto">
+          <h2 className="text-base font-bold text-[#0B2545]">DoC Office Access Required</h2>
+          <p className="text-sm text-slate-600 mt-2">
+            Portal settings are strictly restricted to DoC Office Admin staff.
+          </p>
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="mt-4 px-4 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] text-white text-xs font-semibold"
+          >
+            Back to Dashboard
+          </button>
         </div>
       );
     } else {

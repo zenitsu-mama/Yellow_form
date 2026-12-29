@@ -72,16 +72,14 @@ export function Shell({
       label: 'Office Queue',
       path: '/office',
       icon: FileSpreadsheet,
-      show:
-        user.role === 'DOC_OFFICE_ADMIN' || user.role === 'ASSOCIATE_HOD',
+      show: user.role === 'DOC_OFFICE_ADMIN',
       count: readyOfficeCount,
     },
     {
       label: 'Settings',
       path: '/office/settings',
       icon: Settings,
-      show:
-        user.role === 'DOC_OFFICE_ADMIN' || user.role === 'ASSOCIATE_HOD',
+      show: user.role === 'DOC_OFFICE_ADMIN',
     },
   ].filter((item) => item.show);
 

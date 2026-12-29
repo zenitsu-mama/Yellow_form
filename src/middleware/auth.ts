@@ -14,7 +14,7 @@ import { CHRIST_EMAIL_REGEX } from '../lib/validation.ts';
 import type { SessionUser, UserRole } from '../lib/types.ts';
 
 const VERIFY_TIMEOUT_MS = 10_000;
-const DB_TIMEOUT_MS = 12_000;
+const DB_TIMEOUT_MS = 30_000;
 
 export const PORTAL_ALLOWED_ROLES: ReadonlySet<UserRole> = new Set<UserRole>([
   'CLUB_LEAD',

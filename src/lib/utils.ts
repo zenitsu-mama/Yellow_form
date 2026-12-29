@@ -165,6 +165,7 @@ export const ACTION_LABELS: Record<string, string> = {
   REJECT: 'Batch Rejected',
   LINK_IPM_NO: 'Assigned Yellow Form App No.',
   OVERRIDE_IPM_NO: 'Replaced Locked Yellow Form App No.',
+  UPDATE_CLAIM_DATE: 'Updated Claim Sheet Date',
   SUBMIT_POST: 'Submitted Post-Event Verification',
   L1_POST_VERIFY: 'Faculty Verified Post-Event',
   L2_DELTA_APPROVE: 'Associate HoD Approved Delta Additions',

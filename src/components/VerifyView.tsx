@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { ArrowLeft, Search, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import type { PublicVerifyResponse } from '../lib/types';
-import { ACTIVITY_CATEGORY_LABELS, formatDateDDMMYYYY } from '../lib/validation';
+import { formatDateDDMMYYYY } from '../lib/validation';
 import { formatDateRange, formatIST } from '../lib/utils';
 import { StatusTag } from './StatusTag';
 
@@ -144,8 +144,6 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
                     <span className="font-mono font-semibold">{data.batchCode}</span>
                     <span>·</span>
                     <span>{data.clubName}</span>
-                    <span>·</span>
-                    <span>{ACTIVITY_CATEGORY_LABELS[data.activityType]}</span>
                     <span>·</span>
                     <span>{formatDateRange(data.eventStartDate, data.eventEndDate)}</span>
                   </div>
@@ -318,7 +316,7 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full text-left border-collapse text-xs [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                       <th className="py-2.5 px-4 whitespace-nowrap">Reg No</th>
@@ -328,7 +326,7 @@ export function VerifyView({ batchCode, onBack }: VerifyViewProps) {
                       <th className="py-2.5 px-4 whitespace-nowrap">Exempted Periods</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {activeEntries.map((entry, idx) => (
                       <tr key={`${entry.regNo}-${entry.claimDate}-${idx}`}>
                         <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-[#0B2545]">

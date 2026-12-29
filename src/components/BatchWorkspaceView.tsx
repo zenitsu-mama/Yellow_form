@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Calendar,
   AlertTriangle,
   Archive,
   Check,
@@ -20,13 +21,13 @@ import {
 import { apiRequest, downloadAuthenticatedFile } from '../lib/api';
 import type { ClaimEntry, EnrichedBatch, SessionUser } from '../lib/types';
 import {
-  ACTIVITY_CATEGORY_LABELS,
   DOC_CLASS_CODES,
-  EVENT_ROLES,
   MORNING_PERIODS,
+  MORNING_SHIFT_LABEL,
   PERIOD_LABELS,
+  PERIOD_RANGE_LABELS,
   REGULAR_PERIODS,
-  enumerateDates,
+  REGULAR_SHIFT_LABEL,
   formatDateDDMMYYYY,
 } from '../lib/validation';
 import {
@@ -74,13 +75,15 @@ export function BatchWorkspaceView({
   const [shiftMode, setShiftMode] = useState<'REGULAR' | 'MORNING'>('REGULAR');
   const [regNo, setRegNo] = useState('');
   const [studentName, setStudentName] = useState('');
-  const [studentEmail, setStudentEmail] = useState('');
   const [className, setClassName] = useState<string>('4BCOMAFA');
-  const [roleInEvent, setRoleInEvent] = useState<string>('Volunteer');
-  const [claimDate, setClaimDate] = useState('');
   const [periods, setPeriods] = useState<string[]>(['Period9_45AM', 'Period10_45AM']);
   const [withoutPct, setWithoutPct] = useState('82.0');
   const [withPct, setWithPct] = useState('84.5');
+
+  // Event Lead claim sheet date editing
+  const [editingDate, setEditingDate] = useState(false);
+  const [editDateValue, setEditDateValue] = useState('');
+  const [savingDate, setSavingDate] = useState(false);
 
   // Import modal
   const [showImport, setShowImport] = useState(false);
@@ -113,8 +116,6 @@ export function BatchWorkspaceView({
       const res = await apiRequest<{ batch: EnrichedBatch }>(`/api/batches/${batchId}`);
       setBatch(res.batch);
       syncDayDrafts(res.batch);
-      const allowed = enumerateDates(res.batch.eventStartDate, res.batch.eventEndDate);
-      if (allowed.length > 0) setClaimDate((prev) => (prev && allowed.includes(prev) ? prev : allowed[0]));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load batch.');
     } finally {
@@ -130,11 +131,6 @@ export function BatchWorkspaceView({
     const timer = setInterval(() => setTick((t) => t + 1), 60000);
     return () => clearInterval(timer);
   }, []);
-
-  const allowedDates = useMemo(
-    () => (batch ? enumerateDates(batch.eventStartDate, batch.eventEndDate) : []),
-    [batch]
-  );
 
   const dateSheets = useMemo(() => {
     if (!batch) return [];
@@ -183,11 +179,7 @@ export function BatchWorkspaceView({
     batch && user.role === 'CLUB_LEAD' && user.clubId === batch.clubId
   );
 
-  const isLeadOwner =
-    batch &&
-    ((user.role === 'CLUB_LEAD' && user.clubId === batch.clubId) ||
-      user.role === 'ASSOCIATE_HOD' ||
-      user.role === 'DOC_OFFICE_ADMIN');
+  const isLeadOwner = isOwnClubLead;
 
   const canEditRows =
     batch &&
@@ -212,9 +204,18 @@ export function BatchWorkspaceView({
     });
   };
 
+  const getInvitePath = () => {
+    if (!batch) return '/dashboard';
+    const base = `/join/${batch.inviteToken}`;
+    if (dateSheets.length > 1 && activeSheet?.sheetCode) {
+      return `${base}?sheet=${encodeURIComponent(activeSheet.sheetCode)}`;
+    }
+    return base;
+  };
+
   const handleCopyInvite = async () => {
     if (!batch) return;
-    const url = `${window.location.origin}/join/${batch.inviteToken}`;
+    const url = `${window.location.origin}${getInvitePath()}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
@@ -239,9 +240,47 @@ export function BatchWorkspaceView({
     }
   };
 
+  const handleSaveClaimDate = async () => {
+    if (!batch || !activeSheet || !editDateValue) return;
+    setError(null);
+    setNotice(null);
+    setSavingDate(true);
+    try {
+      const res = await apiRequest<{
+        changed: boolean;
+        oldDate: string;
+        newDate: string;
+        sheetCode: string;
+        batch: EnrichedBatch;
+      }>(`/api/batches/${batch.id}/claim-date`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          claimDate: editDateValue,
+          sheetId: activeSheet.id !== activeSheet.claimDate ? activeSheet.id : undefined,
+          sheetCode: activeSheet.sheetCode,
+        }),
+      });
+      setBatch(res.batch);
+      syncDayDrafts(res.batch);
+      setSelectedDate(res.newDate);
+      setEditingDate(false);
+      setNotice(
+        res.changed
+          ? `Claim sheet date updated from ${formatDateDDMMYYYY(res.oldDate)} to ${formatDateDDMMYYYY(res.newDate)}.`
+          : 'Claim sheet date unchanged.'
+      );
+      onBatchUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update claim sheet date.');
+    } finally {
+      setSavingDate(false);
+    }
+  };
+
   const handleAddRow = async (e: FormEvent) => {
     e.preventDefault();
     if (!batch) return;
+    const lockedDate = activeSheet?.claimDate ?? batch.eventStartDate;
     setError(null);
     setNotice(null);
     setSubmitting(true);
@@ -251,10 +290,8 @@ export function BatchWorkspaceView({
         body: JSON.stringify({
           regNo,
           studentName,
-          studentEmail: studentEmail || null,
           className,
-          roleInEvent,
-          claimDate,
+          claimDate: lockedDate,
           periods,
           attendanceWithoutClaims: Number(withoutPct),
           attendanceWithClaims: Number(withPct),
@@ -262,15 +299,14 @@ export function BatchWorkspaceView({
       });
       setBatch(res.batch);
       syncDayDrafts(res.batch);
-      setSelectedDate(claimDate);
+      setSelectedDate(lockedDate);
       setRegNo('');
       setStudentName('');
-      setStudentEmail('');
       setShowAddRow(false);
       setNotice(
         batch.status === 'PRE_APPROVED'
           ? 'Added post-event row — tagged ADDED_POST_EVENT and will require Associate HoD delta approval.'
-          : 'Roster row added to its daily claim sheet.'
+          : 'Roster row added to the claim sheet.'
       );
       onBatchUpdated();
     } catch (err) {
@@ -342,11 +378,11 @@ export function BatchWorkspaceView({
 
   const handleDownloadSampleCsv = () => {
     if (!batch) return;
-    const d1 = formatDateDDMMYYYY(batch.eventStartDate);
+    const d1 = formatDateDDMMYYYY(activeSheet?.claimDate ?? batch.eventStartDate);
     const csv = [
-      'Reg No,Student name,Student Email,Class Name,Role,Date,Periods,Current Percentage (without Claims),Attendance with Claims',
-      `2419001,Karan Mehta,karan.mehta@christuniversity.in,4BCOMAFA,Logistics,${d1},Period9_45AM|Period10_45AM|Period11_45AM,84.50,87.10`,
-      `2419002,Meghna Nair,meghna.nair@christuniversity.in,4BCOMH,Volunteer,${d1},Period7AM|Period8AM|Period9AM,72.00,76.30`,
+      'Reg No,Student name,Class Name,Date,Periods,Current Percentage (without Claims),Attendance with Claims',
+      `2419001,Karan Mehta,4BCOMAFA,${d1},Period9_45AM|Period10_45AM|Period11_45AM,84.50,87.10`,
+      `2419002,Meghna Nair,4BCOMH,${d1},Period7AM|Period8AM|Period12PM,72.00,76.30`,
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -534,14 +570,12 @@ export function BatchWorkspaceView({
   const activeSheetEntries = activeSheet
     ? (batch.entries ?? []).filter((e) => e.claimDate === activeSheet.claimDate)
     : [];
-  const canExportXlsx =
-    user.role === 'DOC_OFFICE_ADMIN' || user.role === 'ASSOCIATE_HOD';
+  const canExportXlsx = user.role === 'DOC_OFFICE_ADMIN';
   const canExportClaimPdf =
     user.role === 'DOC_OFFICE_ADMIN' ||
     user.role === 'ASSOCIATE_HOD' ||
     user.role === 'FACULTY_COORDINATOR';
-  const isOverrideRole =
-    user.role === 'ASSOCIATE_HOD' || user.role === 'DOC_OFFICE_ADMIN';
+  const isOverrideRole = user.role === 'DOC_OFFICE_ADMIN';
   const missingIpmSheets = dateSheets.filter((s) => !s.ipmApplicationNo);
 
   return (
@@ -560,8 +594,6 @@ export function BatchWorkspaceView({
               <span className="font-mono font-semibold text-[#0B2545]">{batch.batchCode}</span>
               <span aria-hidden="true">·</span>
               <span>{batch.clubName}</span>
-              <span aria-hidden="true">·</span>
-              <span>{ACTIVITY_CATEGORY_LABELS[batch.activityType]}</span>
               <span aria-hidden="true">·</span>
               <span>{formatDateRange(batch.eventStartDate, batch.eventEndDate)}</span>
               {dateSheets.some((s) => s.ipmApplicationNo) ? (
@@ -809,14 +841,24 @@ export function BatchWorkspaceView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#0B2545] hover:bg-[#133660] text-white text-xs font-semibold whitespace-nowrap"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Invite Link Copied' : 'Copy Invite Link'}</span>
+                <span>
+                  {copiedLink
+                    ? 'Invite Link Copied'
+                    : dateSheets.length > 1 && activeSheet
+                    ? `Copy Invite Link (${activeSheet.sheetCode.split('-').pop()})`
+                    : 'Copy Invite Link'}
+                </span>
               </button>
               <button
-                onClick={() => onNavigate(`/join/${batch.inviteToken}`)}
+                onClick={() => onNavigate(getInvitePath())}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open Invite Link</span>
+                <span>
+                  {dateSheets.length > 1 && activeSheet
+                    ? `Open Invite (${activeSheet.sheetCode.split('-').pop()})`
+                    : 'Open Invite Link'}
+                </span>
               </button>
               <button
                 onClick={() => void handleToggleInvite()}
@@ -981,9 +1023,49 @@ export function BatchWorkspaceView({
             <div className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                  <span className="text-sm font-bold text-[#0B2545]">
-                    Claim Sheet Date:{' '}
-                    <span className="font-mono">{formatDateDDMMYYYY(activeSheet.claimDate)}</span>
+                  <span className="inline-flex flex-wrap items-center gap-2 text-sm font-bold text-[#0B2545]">
+                    <span>
+                      Claim Sheet Date:{' '}
+                      <span className="font-mono">{formatDateDDMMYYYY(activeSheet.claimDate)}</span>
+                    </span>
+                    {isOwnClubLead && isPreStage && !editingDate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDateValue(activeSheet.claimDate);
+                          setEditingDate(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-[#0B2545]"
+                      >
+                        <Calendar className="w-3 h-3" />
+                        <span>Edit Date</span>
+                      </button>
+                    )}
+                    {isOwnClubLead && isPreStage && editingDate && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          value={editDateValue}
+                          onChange={(e) => setEditDateValue(e.target.value)}
+                          className="h-7 px-2 rounded border border-slate-300 bg-white font-mono text-xs font-normal"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingDate || !editDateValue}
+                          onClick={() => void handleSaveClaimDate()}
+                          className="h-7 px-2.5 rounded bg-[#0B2545] hover:bg-[#133660] disabled:opacity-50 text-white text-[11px] font-semibold"
+                        >
+                          {savingDate ? 'Saving...' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDate(false)}
+                          className="h-7 px-2 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-600"
+                        >
+                          Cancel
+                        </button>
+                      </span>
+                    )}
                   </span>
                   <span className="text-slate-300">|</span>
                   <span className="font-mono font-semibold text-slate-700">
@@ -1147,7 +1229,7 @@ export function BatchWorkspaceView({
                             }}
                             className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-[#0B2545]"
                           >
-                            Replace (Admin/HoD)
+                            Replace (Office Admin)
                           </button>
                         )}
                     </div>
@@ -1221,7 +1303,7 @@ export function BatchWorkspaceView({
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-collapse [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                   <th className="py-2.5 px-4 whitespace-nowrap">Reg No</th>
@@ -1234,7 +1316,7 @@ export function BatchWorkspaceView({
                   {canEditRows && <th className="py-2.5 px-4 whitespace-nowrap text-right">Action</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-slate-200 text-xs">
                 {activeSheetEntries.map((entry) => {
                   const isRemoved =
                     entry.entryStatus === 'REMOVED_BY_APPROVER' ||
@@ -1261,7 +1343,7 @@ export function BatchWorkspaceView({
                           {entry.studentName}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
-                          {entry.className} · {entry.roleInEvent}
+                          {entry.className}
                         </div>
                         {entry.submittedByEmail && (
                           <div
@@ -1425,43 +1507,12 @@ export function BatchWorkspaceView({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Student Email (optional)
+                    Claim Date (Locked to Sheet)
                   </label>
-                  <input
-                    type="email"
-                    value={studentEmail}
-                    onChange={(e) => setStudentEmail(e.target.value)}
-                    placeholder="name@christuniversity.in"
-                    className="w-full h-9 px-3 border border-slate-300 rounded-md text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
-                  <select
-                    value={roleInEvent}
-                    onChange={(e) => setRoleInEvent(e.target.value)}
-                    className="w-full h-9 px-3 border border-slate-300 rounded-md text-sm bg-white"
-                  >
-                    {EVENT_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
-                  <select
-                    value={claimDate}
-                    onChange={(e) => setClaimDate(e.target.value)}
-                    className="w-full h-9 px-3 border border-slate-300 rounded-md font-mono text-sm bg-white"
-                  >
-                    {allowedDates.map((d) => (
-                      <option key={d} value={d}>
-                        {formatDateDDMMYYYY(d)}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-full h-9 px-3 border border-slate-200 bg-slate-100 rounded-md font-mono text-sm text-[#0B2545] flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span>{formatDateDDMMYYYY(activeSheet?.claimDate ?? batch.eventStartDate)}</span>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -1504,7 +1555,7 @@ export function BatchWorkspaceView({
               )}
 
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <label className="text-xs font-semibold text-slate-700">
                     Missed Periods ({periods.length} / 6 max)
                   </label>
@@ -1512,20 +1563,20 @@ export function BatchWorkspaceView({
                     <button
                       type="button"
                       onClick={() => setShiftMode('MORNING')}
-                      className={`px-2 py-0.5 rounded font-semibold ${
+                      className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap ${
                         shiftMode === 'MORNING' ? 'bg-white text-[#0B2545]' : 'text-slate-600'
                       }`}
                     >
-                      7:00 AM Shift
+                      {MORNING_SHIFT_LABEL}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShiftMode('REGULAR')}
-                      className={`px-2 py-0.5 rounded font-semibold ${
+                      className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap ${
                         shiftMode === 'REGULAR' ? 'bg-white text-[#0B2545]' : 'text-slate-600'
                       }`}
                     >
-                      9:45 AM Shift
+                      {REGULAR_SHIFT_LABEL}
                     </button>
                   </div>
                 </div>
@@ -1536,6 +1587,7 @@ export function BatchWorkspaceView({
                       <button
                         key={p}
                         type="button"
+                        title={PERIOD_RANGE_LABELS[p] ?? p}
                         onClick={() => togglePeriod(p)}
                         className={`px-2.5 py-1.5 rounded border text-xs font-mono transition-colors ${
                           selected
@@ -1583,7 +1635,7 @@ export function BatchWorkspaceView({
             </div>
             <div className="p-5 space-y-4 overflow-y-auto">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
-                <span>Columns: Reg No, Student name, Class Name, Date (DD.MM.YYYY), Periods (pipe-separated), Without %, With %.</span>
+                <span>Accepts CSV or 13-column DoC Excel Format (.xlsx). Dates: DD.MM.YYYY, DD/MM/YY, or YYYY-MM-DD.</span>
                 <button
                   onClick={handleDownloadSampleCsv}
                   className="text-[#0B2545] font-semibold hover:underline whitespace-nowrap"

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, RotateCcw, ShieldAlert, X, XCircle } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import type { EnrichedBatch, SessionUser } from '../lib/types';
-import { ACTIVITY_CATEGORY_LABELS, formatDateDDMMYYYY } from '../lib/validation';
+import { formatDateDDMMYYYY } from '../lib/validation';
 import { ENTRY_STATE_LABELS, formatDateRange, formatIST } from '../lib/utils';
 import { Below75Flag, StatusTag } from './StatusTag';
 
@@ -356,8 +356,6 @@ export function ApprovalDecisionView({
               <span>·</span>
               <span>{batch.clubName}</span>
               <span>·</span>
-              <span>{ACTIVITY_CATEGORY_LABELS[batch.activityType]}</span>
-              <span>·</span>
               <span>{formatDateRange(batch.eventStartDate, batch.eventEndDate)}</span>
               <span>·</span>
               <span className="font-mono tabular-nums">
@@ -578,7 +576,7 @@ export function ApprovalDecisionView({
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse [&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-slate-200 [&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-slate-200">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
                 <th className="py-2.5 px-4 whitespace-nowrap">Reg No</th>
@@ -593,7 +591,7 @@ export function ApprovalDecisionView({
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-slate-200 text-xs">
               {displayedEntries.map((entry) => {
                 const isRemoved =
                   entry.entryStatus === 'REMOVED_BY_APPROVER' ||
@@ -620,7 +618,7 @@ export function ApprovalDecisionView({
                         {entry.studentName}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {entry.className} · {entry.roleInEvent}
+                        {entry.className}
                       </div>
                       {entry.submittedByEmail && (
                         <div

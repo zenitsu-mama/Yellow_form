@@ -3,7 +3,7 @@ import {
   getDevUserEmail,
   isDevAuthBypassEnabled,
 } from './dev-auth';
-import { AUTH_TIMEOUT_MS, getFreshIdToken } from './firebase';
+import { getFreshIdToken } from './firebase';
 
 export class ApiError extends Error {
   status: number;
@@ -23,6 +23,8 @@ export class ApiError extends Error {
   }
 }
 
+export const API_TIMEOUT_MS = 30_000;
+
 export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
   bearerToken?: string | null;
@@ -33,7 +35,7 @@ export async function apiRequest<T>(
   options: ApiRequestOptions = {}
 ): Promise<T> {
   const {
-    timeoutMs = AUTH_TIMEOUT_MS,
+    timeoutMs = API_TIMEOUT_MS,
     bearerToken,
     signal: externalSignal,
     ...fetchOptions
